@@ -14,7 +14,7 @@ import os
 import re
 import shutil
 
-from .explain import tokenize, split_segments
+from .explain import tokenize, split_segments, unsupported_long_opts
 from .kb import PREFIX_CMDS
 
 ARCHIVE_RE = re.compile(r"\.(tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tbz2?|tar\.zst|tar)$", re.I)
@@ -98,13 +98,52 @@ def _strip_prefixes(toks):
     return toks[i:], sudo
 
 
+def raw_last_segment(line):
+    """Text after the last top-level | ; && || & (outside quotes), exactly as typed.
+    Suggestions edit this text, so a glob like work26/* is never re-quoted into a literal."""
+    cut, q, i, n = 0, None, 0, len(line)
+    while i < n:
+        ch = line[i]
+        if q:
+            if ch == "\\" and q == '"':
+                i += 2
+                continue
+            if ch == q:
+                q = None
+        elif ch == "\\":
+            i += 2
+            continue
+        elif ch in "'\"":
+            q = ch
+        elif ch in "|;&":
+            if ch == "&" and (line[i + 1:i + 2] == ">" or line[i - 1:i] in (">", "<")):
+                i += 1                     # &> redirect or >&2 / 2>&1: not a separator
+                continue
+            j = i
+            while j < n and line[j] in "|;&":
+                j += 1
+            cut = j
+            i = j
+            continue
+        i += 1
+    return line[cut:].strip()
+
+
+def remove_options(segment, opts):
+    """Drop --opt and --opt=value from the user's text, leaving everything else byte-for-byte."""
+    for o in opts:
+        segment = re.sub(r"(^|\s)" + re.escape(o) + r"(=\S*)?(?=\s|$)", "", segment)
+    return re.sub(r"\s{2,}", " ", segment).strip()
+
+
 def _q(s):
     """Quote for re-insertion into a shell line only when needed."""
     return s if re.match(r"^[\w@%+=:,./~-]+$", s) else "'" + s.replace("'", "'\\''") + "'"
 
 
 class Context(object):
-    def __init__(self, last_cmd=None, status=None, cwd=None):
+    def __init__(self, last_cmd=None, status=None, cwd=None, man="cached"):
+        self.man = man          # how to consult local man pages: "cached" (TUI) | "sync" (CLI) | "none"
         self.last_cmd = (last_cmd or "").strip() or None
         self.status = status
         self.cwd = cwd or _safe_cwd()
@@ -113,15 +152,16 @@ class Context(object):
         segs = [s for s, sep in split_segments(toks) if s]
         # bash reports the status of the LAST element of a pipeline
         self.segment, self.sudo = _strip_prefixes(segs[-1]) if segs else ([], False)
-        self.last_line_segment = " ".join(_q(t) for t in (segs[-1] if segs else []))
+        # the user's own text of the last pipeline segment, quotes and globs untouched
+        self.last_line_segment = raw_last_segment(self.last_cmd or "")
         self.cmd = os.path.basename(self.segment[0]) if self.segment else None
         self.args = self.segment[1:]
 
     @classmethod
-    def from_env(cls, env=None):
+    def from_env(cls, env=None, man="cached"):
         env = os.environ if env is None else env
         st = env.get("CMDHELP_LAST_STATUS", "")
-        return cls(env.get("CMDHELP_LAST_CMD"), int(st) if st.strip().lstrip("-").isdigit() else None)
+        return cls(env.get("CMDHELP_LAST_CMD"), int(st) if st.strip().lstrip("-").isdigit() else None, man=man)
 
     # ---------- directory metadata (names/types/sizes/mtimes only) ----------
     @property
@@ -286,7 +326,8 @@ def _fail_rules(c, kb):
                 close.append(m)
         close = close[:2]
         for m in close:
-            add(c.last_line_segment.replace(cmd, m, 1), "did you mean '%s'?" % m)
+            add(re.sub(r"(^|(?<=\s))" + re.escape(c.segment[0]) + r"(?=\s|$)", m, c.last_line_segment, count=1),
+                "did you mean '%s'?" % m)
         if shutil.which("dnf") or shutil.which("yum"):
             add("dnf provides '*/bin/%s'" % cmd, ("'%s' is a known tool that isn't installed: which package has it" if known
                                                    else "which package installs '%s'") % cmd)
@@ -294,6 +335,12 @@ def _fail_rules(c, kb):
             add("apt-cache search %s" % _q(cmd), "find a package for '%s'" % cmd)
         add("type -a %s" % _q(cmd), "is it an alias/function, or not in $PATH?")
         return out
+    # options the INSTALLED version doesn't know (example copied from newer docs, e.g. rsync --fsync on 3.1)
+    bad = unsupported_long_opts(kb, cmd, c.last_line_segment, man=c.man) if kb and c.status not in (126, 127) else []
+    if bad:
+        add(remove_options(c.last_line_segment, bad), "your %s doesn't know %s (not in its man page; newer version only)"
+            % (cmd, ", ".join(bad)))
+        add("%s --version" % cmd, "which version is installed")
     if c.status == 126:
         add("ls -l %s" % _q(c.segment[0]), "check the execute bit and owner")
         add("chmod +x %s" % _q(c.segment[0]), "make it executable")

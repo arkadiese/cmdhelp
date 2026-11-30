@@ -85,6 +85,12 @@ When you open the helper on an empty line, it starts from three things the shell
 | `firewall-cmd --add-port=8080/tcp` | 0 | `firewall-cmd --runtime-to-permanent` |
 | `wget .../pkg.tar.gz` | 0 | `tar -tvf pkg.tar.gz`, `sha256sum`, `file` |
 
+**Version-aware:** examples on the internet (and in tldr) are written for the newest version of each tool.
+cmdhelp compares every `--option` with the man page of the version installed on that box. In use cases, options
+your version doesn't have get a red `[not in your rsync: --fsync]` label and move to the bottom. In explanations they
+show in red. After a command fails because of one (`rsync: --fsync: unknown option`, exit 1), the first `[fix]` is
+your exact line without it, globs and quotes untouched.
+
 Ready-made use cases marked `*` have real file names from the current folder filled in:
 `tar -xzvf archive.tar.gz` becomes `tar -xzvf backup-2026-11-25.tgz`.
 Names the command would **write** (`tar -czf OUT`, `zip OUT`, `-o`, `-w`, `> file`) are never filled, so a suggestion can't overwrite an existing file.

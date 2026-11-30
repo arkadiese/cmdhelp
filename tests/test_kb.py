@@ -91,9 +91,10 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.BASE["flags"][0]["normal"], "Used for: x.")   # untouched
 
     def test_curated_text_is_never_overwritten(self):
-        base = dict(self.BASE, source="curated")
+        base = {"source": "curated", "flags": [{"names": ["-x"], "arg": None, "min": "x",
+                                                "normal": "Hand-written explanation.", "verbose": "v"}]}
         m = merge_man_flags(base, self.MAN)
-        self.assertEqual(m["flags"][0]["normal"], "Used for: x.")
+        self.assertEqual(m["flags"][0]["normal"], "Hand-written explanation.")
 
 
 if __name__ == "__main__":

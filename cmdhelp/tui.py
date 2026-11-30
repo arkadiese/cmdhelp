@@ -17,7 +17,7 @@ from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.styles import Style
 
 from .kb import MODES, PREFIX_CMDS
-from .explain import tokenize, split_segments, render_text, render_command, explain
+from .explain import tokenize, split_segments, render_text, render_command, explain, unsupported_long_opts
 from .context import Context, suggestions as ctx_suggestions, fill as ctx_fill, render_context
 
 MODE_LABEL = {"min": "MINIMAL", "normal": "NORMAL", "verbose": "VERBOSE"}
@@ -107,19 +107,36 @@ class HelperCompleter(Completer):
                 yield c
             return
 
+        # options the installed version's man page never mentions (None = unknown, check nothing)
+        local = None if sub_entry_name else self.kb.longopts(cmd, man="cached")
+
+        def too_new(opt):
+            if not local or not opt.startswith("--"):
+                return False
+            o = opt[2:].split("=", 1)[0]
+            b = o[3:] if o.startswith("no-") else o
+            return not (o in local or b in local or any(x.startswith(o) for x in local))
+
         # ---- flags ----
         if cur.startswith("-"):
             used = set(done)
             emitted = set()
+            later = []
             for f in e["flags"]:
                 for n in f["names"]:
                     if n.startswith(cur) and n not in emitted:
                         emitted.add(n)
                         disp = n + ((" " + f["arg"]) if f.get("arg") else "")
-                        yield Completion(n + (" " if f.get("arg") else ""), start_position=-len(cur), display=disp,
-                                         display_meta=self._meta(f.get(mode if mode != "verbose" else "normal")),
-                                         style="class:used" if n in used else "")
+                        meta = f.get(mode if mode != "verbose" else "normal")
+                        comp = dict(text=n + (" " if f.get("arg") else ""), start_position=-len(cur), display=disp)
+                        if too_new(n):
+                            later.append(Completion(display_meta=self._meta("[not in your %s] %s" % (cmd, meta)),
+                                                    style="class:toonew", **comp))
+                        else:
+                            yield Completion(display_meta=self._meta(meta), style="class:used" if n in used else "", **comp)
                         break
+            for c in later:
+                yield c
             # bundle building: -xz -> -xzv, -xzf ...
             if re.match(r"^-[a-zA-Z]+$", cur) and len(cur) >= 2:
                 have = set(cur[1:])
@@ -154,6 +171,7 @@ class HelperCompleter(Completer):
         keywords = [w.lower() for w in (positional + ([cur] if cur else [])) if not w.startswith("-")]
         flags_typed = [w for w in done[cmd_i + 1:] if w.startswith("-")]
         count = 0
+        later = []
         for c in e.get("combos", []):
             hay = (c["cmd"] + " " + c["normal"] + " " + " ".join(c.get("tags", []))).lower()
             if keywords and not all(k in hay for k in keywords):
@@ -163,11 +181,19 @@ class HelperCompleter(Completer):
             count += 1
             line, filled = ctx_fill(c["cmd"], self.state.ctx)      # real file names from this folder
             meta = c["min"] if mode == "min" else c["normal"]
-            yield Completion(line, start_position=-len(seg_text),     # replace only this pipeline segment
-                             display=line, display_meta=self._meta(("* " if filled else "") + meta),
-                             style="class:combo")
+            bad = [] if sub_entry_name else [t.split("=", 1)[0] for t in tokenize(c["cmd"]) if too_new(t.split("=", 1)[0])]
+            if bad:   # still offered, but last and labelled: the example is for a newer version
+                later.append(Completion(line, start_position=-len(seg_text), display=line,
+                                        display_meta=self._meta("[not in your %s: %s] %s" % (cmd, " ".join(bad), meta)),
+                                        style="class:combo class:toonew"))
+            else:
+                yield Completion(line, start_position=-len(seg_text),     # replace only this pipeline segment
+                                 display=line, display_meta=self._meta(("* " if filled else "") + meta),
+                                 style="class:combo")
             if count >= 40:
                 break
+        for c in later:
+            yield c
         # ---- paths ----
         if cur and ("/" in cur or cur.startswith(".") or cur.startswith("~")):
             for c in self.paths.get_completions(Document(cur, len(cur)), complete_event):
@@ -308,7 +334,7 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
         "completion-menu.completion.current": "bg:#005f87 #ffffff bold",
         "completion-menu.meta.completion": "bg:#1c1c1c #8a8a8a",
         "completion-menu.meta.completion.current": "bg:#005f87 #ffffff",
-        "combo": "#87d7ff", "sub": "#d7af5f", "used": "#6c6c6c", "ctx": "#afd787",
+        "combo": "#87d7ff", "sub": "#d7af5f", "used": "#6c6c6c", "ctx": "#afd787", "toonew": "#d75f5f",
     })
 
     io_kwargs = {}
@@ -325,7 +351,25 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
 
     app = Application(layout=Layout(body, focused_element=input_win), key_bindings=kbind, style=style,
                       full_screen=False, mouse_support=False, erase_when_done=True, **io_kwargs)
-    state.on_kb_change = app.invalidate
+    def on_kb_change():
+        """Called from the man-page thread: redraw, and re-run completion so new knowledge
+        (descriptions, 'not in your version' marks) shows up without another keystroke."""
+        app.invalidate()
+        loop = getattr(app, "loop", None)
+
+        def refresh():
+            cs = buf.complete_state
+            if cs and cs.complete_index is None:          # don't yank a selection out from under the user
+                buf.cancel_completion()                   # start_completion is a no-op while a menu is open
+                buf.start_completion(select_first=False)
+        if loop is not None:
+            try:
+                loop.call_soon_threadsafe(refresh)
+            except RuntimeError:
+                pass
+    state.on_kb_change = on_kb_change
+    if state.ctx.cmd:
+        kb.enrich_async(state.ctx.cmd, on_kb_change)     # man data for [fix] suggestions about the last command
     if initial or ctx_suggestions(state.ctx, kb, limit=1):
         buf.start_completion(select_first=False)      # open the menu right away
     result = app.run()

@@ -16,7 +16,7 @@ from collections import Counter
 MODES = ("min", "normal", "verbose")
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "cmdhelp")
 MAN_CACHE_FILE = "man_flags.v2.json"
-PARSER_VERSION = 2          # bump when parse_man_text changes: invalidates every cached entry
+PARSER_VERSION = 3          # bump when parse_man_text changes: invalidates every cached entry
 MAN_TIMEOUT = 4
 PREFIX_CMDS = {"sudo", "doas", "time", "nohup", "nice", "ionice", "watch", "env", "exec", "command", "builtin", "xargs", "timeout", "strace", "chroot"}
 
@@ -44,6 +44,7 @@ class KB(object):
         self._man_lock = threading.RLock()
         self._man_disk = None        # lazily loaded disk cache {"v":..,"cmds":{name:{path,mtime,flags}}}
         self._man_valid = {}         # name -> flags, validated against the man page during this process
+        self._man_longopts = {}      # name -> frozenset of every --option the local man page mentions
         self._man_pending = set()
         self.history = Counter()
         self._load_history()
@@ -198,13 +199,33 @@ class KB(object):
             rec = self._load_disk()["cmds"].get(name)
             if rec and rec.get("path") == path and rec.get("mtime") == mtime:
                 self._man_valid[name] = rec.get("flags") or []
+                self._man_longopts[name] = frozenset(rec.get("longopts") or ())
                 return self._man_valid[name]
-        flags = parse_man_text(read_man(name)) if path else []
+        text = read_man(name) if path else ""
+        flags = parse_man_text(text)
+        longopts = man_longopts(text)
         with self._man_lock:
-            self._load_disk()["cmds"][name] = {"path": path, "mtime": mtime, "flags": flags}
+            self._load_disk()["cmds"][name] = {"path": path, "mtime": mtime, "flags": flags, "longopts": sorted(longopts)}
             self._man_valid[name] = flags
+            self._man_longopts[name] = frozenset(longopts)
             self._save_disk()
         return flags
+
+    def longopts(self, name, man="cached"):
+        """Every --option the INSTALLED version's man page mentions (frozenset), or None if unknown
+        (no man page, not looked up yet, or man="none"). Used to spot options that are newer than
+        the local tool: tldr/curated examples are written for the latest upstream versions."""
+        if man == "none" or not name:
+            return None
+        if man == "sync":
+            self.man_flags(name)
+        with self._man_lock:
+            if name in self._man_longopts:
+                lo = self._man_longopts[name]
+            else:
+                rec = self._load_disk()["cmds"].get(name)
+                lo = frozenset(rec.get("longopts") or ()) if rec else None
+        return lo if lo and len(lo) >= 5 else None     # too few to judge: assume nothing
 
     def enrich_async(self, name, callback=None):
         """Validate/parse man flags in a background thread; call callback() if they changed."""
@@ -241,13 +262,13 @@ def merge_man_flags(base, man):
     for f in man:
         fn = set(f["names"])
         if fn & have:
-            if base.get("source") == "tldr":
-                for g in flags:
-                    if set(g["names"]) & fn:
-                        g["normal"] = f["normal"]
-                        g["verbose"] = f["verbose"]
-                        if f.get("arg") and not g.get("arg"):
-                            g["arg"] = f["arg"]
+            for g in flags:
+                # tldr-derived text ("Used for: <one example>") is a guess; the local man page is better
+                if set(g["names"]) & fn and (base.get("source") == "tldr" or g.get("normal", "").startswith("Used for:")):
+                    g["normal"] = f["normal"]
+                    g["verbose"] = f["verbose"]
+                    if f.get("arg") and not g.get("arg"):
+                        g["arg"] = f["arg"]
             continue
         extra.append(f)
     e["flags"] = flags + extra
@@ -297,6 +318,14 @@ def read_man(name):
 FLAG_LINE = re.compile(r"^\s{1,14}((?:-{1,2}[\w?#][\w.+-]*(?:[= ]?\[?[<A-Za-z_][\w|<>.-]*\]?)?(?:,\s*|\s+or\s+|\s*\|\s*|\s(?=-))?)+)(?:\s{2,}|\t|$)(.*)")
 NAME_RE = re.compile(r"-{1,2}[\w?#][\w.+-]*")
 ARG_RE = re.compile(r"(?:=|\s)\[?(<?[A-Za-z_][\w|<>.-]*>?)\]?")
+
+
+LONGOPT_RE = re.compile(r"(?<![\w-])--([A-Za-z0-9][\w-]*)")
+
+
+def man_longopts(text):
+    """All long option names mentioned anywhere in a man page (without the leading --)."""
+    return set(LONGOPT_RE.findall(text or ""))
 
 
 def parse_man(name):

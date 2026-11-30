@@ -172,12 +172,14 @@ def main(argv=None):
     from .context import Context, render_context
     kb = KB()
     line = " ".join(a.line).strip()
-    ctx = Context.from_env()
+    ctx = Context.from_env(man="cached")
 
     if a.sheet:
         from .explain import render_command
         print(render_command(kb, a.sheet, mode, color))
         return 0
+    if a.explain or a.context:
+        ctx.man = "sync"          # not interactive: fine to read the man page now
     if a.explain:
         from .explain import render_text
         if not line and a.context:

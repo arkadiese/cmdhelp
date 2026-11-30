@@ -246,6 +246,16 @@ cmd("rsync", "sync files", "Efficient copy/sync locally or over SSH, transferrin
     "Always do a --dry-run (-n) before --delete.",
     flags=[F("-a --archive", "archive", "Recursive + keep perms, times, links, owner, group, devices.", "Equals -rlptgoD."),
            F("-v --verbose", "verbose", "List transferred files.", ""),
+           F("-r --recursive", "recursive", "Recurse into directories (without -a: no perms/times/owner kept).",
+             "Copies directory trees but, unlike -a, does not preserve permissions, timestamps, owners or symlinks. "
+             "Usually you want -a, which includes -r."),
+           F("-l --links", "symlinks", "Copy symlinks as symlinks.", ""),
+           F("-p --perms", "perms", "Preserve permissions.", ""),
+           F("-t --times", "times", "Preserve modification times.", "Without it, every later run re-checks all files."),
+           F("-o --owner", "owner", "Preserve owner (root only).", ""),
+           F("-g --group", "group", "Preserve group.", ""),
+           F("-L --copy-links", "follow links", "Copy the files symlinks point to.", ""),
+           F("-x --one-file-system", "one fs", "Don't cross filesystem boundaries.", ""),
            F("-z --compress", "compress", "Compress during transfer.", "Helps on slow links; wastes CPU on LAN or already compressed data."),
            F("-n --dry-run", "dry run", "Show what would happen, change nothing.", ""),
            F("-P", "progress+partial", "--progress + --partial (resumable).", ""),
@@ -273,6 +283,8 @@ cmd("rsync", "sync files", "Efficient copy/sync locally or over SSH, transferrin
             C("rsync -aAXHv --numeric-ids --exclude={/proc,/sys,/dev,/run,/tmp,/mnt} / /backup/root/", "full system copy", "System backup keeping ACLs/xattrs.", "", "backup"),
             C("rsync -a --link-dest=/backup/prev /data/ /backup/$(date +%F)/", "snapshot", "Hardlinked incremental snapshot.", "", "backup")],
     pitfalls=["Trailing slash on source changes the result (src/ vs src).",
+              "Examples online often use options newer than your rsync (e.g. --fsync needs 3.2.4; EL8 ships 3.1.3). "
+              "Check with rsync --version; 'unknown option' with exit 1 is the symptom.",
               "--delete with a wrong destination path deletes data; dry-run first.",
               "Both sides need rsync installed for remote transfers."],
     see=["scp", "rclone", "tar"])

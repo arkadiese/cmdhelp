@@ -1,4 +1,4 @@
-%{!?pkg_version: %global pkg_version 0.3.0}
+%{!?pkg_version: %global pkg_version 0.3.1}
 # Install on EL7 (rpm 4.11) and newer: Fedora's default zstd payload is unreadable for rpm < 4.14,
 # so force gzip and SHA-256 file digests no matter which distro builds the package.
 %global _binary_payload w9.gzdio
@@ -58,6 +58,14 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
+* Mon Nov 30 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.1-1
+- Options newer than the installed tool are detected from its local man page: such use cases
+  are labelled and moved last, flagged red in explanations, and after an 'unknown option'
+  failure the first fix is the same command without them (e.g. rsync --fsync on rsync 3.1.3)
+- Suggestions edit the command exactly as typed: globs and quotes are never re-quoted
+- tldr-derived option texts are replaced by the local man page's description
+- Menu refreshes when background man-page data arrives
+
 * Thu Nov 26 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.0-1
 - Context-aware suggestions from the last command, its exit status and the current directory
   (fix ideas after a failure, next steps after success, files in this folder); output is never read

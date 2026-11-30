@@ -97,6 +97,35 @@ def tokenize(line):
     return toks
 
 
+def unsupported_long_opts(kb, name, line, man="cached"):
+    """Long options in `line` (for command `name`) that the installed version's man page never mentions.
+
+    Lenient on purpose: --no-X counts as supported when --X is, and an abbreviation (--del) counts when
+    some documented option starts with it. Returns [] when the local man page is unknown."""
+    lo = kb.longopts(name, man=man)
+    if not lo:
+        return []
+    bad = []
+    for seg, sep in split_segments(tokenize(line)):
+        if not seg:
+            continue
+        i = 0
+        while i < len(seg) and (seg[i] in PREFIX_CMDS or "=" in seg[i].split("/")[0] and not seg[i].startswith("-")):
+            i += 1
+        if i >= len(seg) or seg[i].split("/")[-1] != name:
+            continue
+        for t in seg[i + 1:]:
+            if not t.startswith("--") or len(t) < 4:
+                continue
+            opt = t[2:].split("=", 1)[0]
+            base = opt[3:] if opt.startswith("no-") else opt
+            if opt in lo or base in lo or any(x.startswith(opt) for x in lo):
+                continue
+            if t.split("=", 1)[0] not in bad:
+                bad.append(t.split("=", 1)[0])
+    return bad
+
+
 def split_segments(tokens):
     seg, out = [], []
     for t in tokens:
@@ -181,6 +210,8 @@ def explain_segment(kb, tokens, mode, man="sync"):
         entry = {"flags": [], "subcommands": {}, "oldstyle": False}   # still explain redirects/args
         name_used = None
 
+    # only for plain commands: subcommand options (git commit --amend) live in other man pages
+    unsupported = set(unsupported_long_opts(kb, cmd, " ".join(tokens), man)) if name_used == cmd else set()
     idx = FlagIndex(entry)
     if name_used and name_used != cmd and kb.get(cmd, man=man):   # subcommand page: fall back to parent's global options
         parent = FlagIndex(kb.get(cmd, man=man))
@@ -205,11 +236,18 @@ def explain_segment(kb, tokens, mode, man="sync"):
         if t.startswith("--"):
             name, _, val = t.partition("=")
             f = idx.get(name)
-            if f:
+            if f and name in unsupported:
+                rows.append((t, "flag!", _txt(f, mode) + "  [not in your installed %s's man page: newer version only?]" % cmd))
+                if f.get("arg") and not val and i + 1 < len(tokens):
+                    i += 1
+                    rows.append((tokens[i], "arg", "value for " + name))
+            elif f:
                 rows.append((t, "flag", _txt(f, mode)))
                 if f.get("arg") and not val and i + 1 < len(tokens):
                     i += 1
                     rows.append((tokens[i], "arg", "value for " + name))
+            elif name in unsupported:
+                rows.append((t, "flag!", "not in your installed %s's man page: this option is from a newer version" % cmd))
             else:
                 rows.append((t, "flag?", "option (not in knowledge base, see man %s)" % cmd))
             i += 1
@@ -336,7 +374,7 @@ def explain(kb, line, mode="normal", man="sync"):
 
 
 # ---------- plain-text / ANSI rendering (used by `cmdhelp explain` and fallback mode) ----------
-C = {"cmd": "\033[1;36m", "sub": "\033[1;36m", "flag": "\033[1;33m", "flag?": "\033[33m", "arg": "\033[32m",
+C = {"cmd": "\033[1;36m", "sub": "\033[1;36m", "flag": "\033[1;33m", "flag?": "\033[33m", "flag!": "\033[1;31m", "arg": "\033[32m",
      "redir": "\033[35m", "prefix": "\033[1;35m", "prefix-opt": "\033[35m", "env": "\033[35m", "sep": "\033[1;34m",
      "dim": "\033[2m", "warn": "\033[1;31m", "r": "\033[0m", "b": "\033[1m"}
 
