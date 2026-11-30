@@ -1,4 +1,4 @@
-%{!?pkg_version: %global pkg_version 0.3.1}
+%{!?pkg_version: %global pkg_version 0.3.2}
 # Install on EL7 (rpm 4.11) and newer: Fedora's default zstd payload is unreadable for rpm < 4.14,
 # so force gzip and SHA-256 file digests no matter which distro builds the package.
 %global _binary_payload w9.gzdio
@@ -58,6 +58,10 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
+* Mon Nov 30 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.2-1
+- Release pipeline signs RPMs and repository metadata with GPG (RSA, signed on EL8 rpm for EL7+ compatibility)
+- Repo file switches to gpgcheck=1 and repo_gpgcheck=1 once the signing key is configured
+
 * Mon Nov 30 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.1-1
 - Options newer than the installed tool are detected from its local man page: such use cases
   are labelled and moved last, flagged red in explanations, and after an 'unknown option'

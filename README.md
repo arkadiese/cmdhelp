@@ -123,6 +123,7 @@ git clone --depth 1 https://github.com/tldr-pages/tldr.git ../tldr
 python3 build/build_kb.py ../tldr cmdhelp/data/kb.json.gz
 python3 build/make_pyz.py          # writes dist/cmdhelp.pyz
 sh packaging/build_rpm.sh          # writes dist/cmdhelp-<ver>-1.noarch.rpm (needs rpm-build)
+CMDHELP_GPG_KEY_FILE=key.asc sh packaging/sign_and_repo.sh dist site https://example/cmdhelp   # sign + repo (rpm-sign, createrepo_c)
 ```
 
 ### Tests
@@ -174,6 +175,47 @@ build/              knowledge-base sources and build scripts
 packaging/          RPM spec, profile.d hook, bash/zsh snippets, build_rpm.sh
 .github/workflows/  release pipeline (RPM + GitHub Release + dnf repo on Pages)
 install.sh
+```
+
+## Signing
+
+Releases are GPG-signed in two places: every RPM, and the repository metadata (`repomd.xml.asc`). So the repo file uses
+`gpgcheck=1` and `repo_gpgcheck=1`, and yum/dnf reject a package or an index that was altered after signing.
+
+Public key: https://arkadiese.github.io/cmdhelp/RPM-GPG-KEY-cmdhelp (also attached to each release).
+yum/dnf import it on the first install and show its fingerprint. Compare that fingerprint with the one published in
+`RPM-GPG-KEY-cmdhelp.fingerprint` next to it, or better, with one you got some other way.
+
+How it is built:
+- The key must be **RSA** (3072+ bits). rpm on EL7/EL8 can't verify Ed25519/ECC signatures, and the pipeline refuses other keys.
+- Packages are signed with Rocky 8's `rpmsign`. Fedora's newest rpm can write signature formats that EL7 can't read.
+- Before anything is published, the release pipeline installs the signed repo with `gpgcheck=1` on CentOS 7, Rocky 8,
+  Rocky 9 and Fedora, and checks that a tampered RPM is rejected. CI runs the same chain on every push with a throwaway key.
+
+### Setting up the release key (once)
+
+Generate the key on a machine you trust, not in CI and not in a chat:
+
+```sh
+export GNUPGHOME=$(mktemp -d)        # keep it out of your everyday keyring
+gpg --quick-gen-key "cmdhelp release signing <arkadiese@users.noreply.github.com>" rsa4096 sign 3y
+gpg --armor --export-secret-keys > cmdhelp-signing.key    # private: goes into the GitHub secret
+gpg --fingerprint                                          # write the fingerprint down
+```
+
+1. Go to Repo > **Settings > Secrets and variables > Actions > New repository secret**:
+   - `RPM_GPG_PRIVATE_KEY`: the whole contents of `cmdhelp-signing.key`, including the BEGIN/END lines
+   - `RPM_GPG_PASSPHRASE`: the passphrase you chose (leave this secret out if the key has none)
+2. Keep an offline backup of `$GNUPGHOME` (an encrypted USB stick, a password manager). Losing the key means rotating
+   it, and then every machine has to import a new one.
+3. Then remove the local copies: `shred -u cmdhelp-signing.key; rm -rf "$GNUPGHOME"`.
+
+The next published release is signed. Machines that already have the old `cmdhelp.repo` (with `gpgcheck=0`)
+should fetch it again:
+
+```sh
+sudo curl -fsSL -o /etc/yum.repos.d/cmdhelp.repo https://arkadiese.github.io/cmdhelp/cmdhelp.repo
+sudo yum clean metadata && sudo yum upgrade cmdhelp      # answer y to the key import after checking the fingerprint
 ```
 
 ## License

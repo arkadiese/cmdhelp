@@ -98,3 +98,47 @@ jobs:
             CMDHELP_LAST_CMD="systemctl restart nginx" CMDHELP_LAST_STATUS=1 cmdhelp -e --context --no-color | grep -q journalctl
             bash -n /usr/share/cmdhelp/cmdhelp.bash
             test -f /etc/profile.d/cmdhelp.sh'
+
+  # Signing chain on every push, with a THROWAWAY key generated here (never the real release key):
+  # sign on Rocky 8, then install with gpgcheck=1 + repo_gpgcheck=1 on four distros, tamper test.
+  sign-test:
+    name: Sign with a throwaway key (Rocky 8)
+    needs: rpm
+    runs-on: ubuntu-latest
+    container: rockylinux:8
+    steps:
+      - run: dnf -y -q install rpm-sign createrepo_c gnupg2 git
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpm
+          path: dist
+      - name: Generate throwaway RSA key, sign, build repo
+        run: |
+          export GNUPGHOME=$(mktemp -d); chmod 700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase ci-only \
+              --quick-gen-key "cmdhelp CI throwaway <ci@invalid>" rsa4096 sign 1d
+          gpg --batch --pinentry-mode loopback --passphrase ci-only --armor --export-secret-keys > /tmp/ci.key
+          unset GNUPGHOME
+          CMDHELP_GPG_KEY_FILE=/tmp/ci.key CMDHELP_GPG_PASSPHRASE=ci-only \
+            sh packaging/sign_and_repo.sh dist site https://example.invalid/cmdhelp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-site
+          path: site
+
+  signed-install:
+    name: gpgcheck=1 install on ${{ matrix.image }}
+    needs: sign-test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["centos:7", "rockylinux:8", "rockylinux:9", "fedora:latest"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-site
+          path: site
+      - run: docker run --rm -v "$PWD:/w" ${{ matrix.image }} sh /w/packaging/verify_repo.sh /w/site

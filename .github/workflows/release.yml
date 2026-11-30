@@ -1,8 +1,12 @@
 name: release
 
-# Publish a GitHub Release with a tag like v0.1.0 (web UI, or: gh release create v0.1.0 --generate-notes)
-# -> builds the RPM, attaches it + cmdhelp.pyz to that release,
-#    and publishes a dnf repository on GitHub Pages (https://arkadiese.github.io/cmdhelp/).
+# Publish a GitHub Release with a tag like v0.4.0 (web UI, or: gh release create v0.4.0 --generate-notes).
+#
+#   build (Fedora)  ->  sign + repo (Rocky 8)  ->  verify: install with gpgcheck=1 on CentOS 7, Rocky 8/9, Fedora
+#                   ->  publish: attach signed RPM + pyz + public key to the release  ->  deploy repo to GitHub Pages
+#
+# Signing key: repository secret RPM_GPG_PRIVATE_KEY (armored RSA private key), optional RPM_GPG_PASSPHRASE.
+# Without the secret the repo is published unsigned (gpgcheck=0) with a warning. See README "Signing".
 on:
   release:
     types: [published]
@@ -17,13 +21,16 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  SITE_URL: https://arkadiese.github.io/cmdhelp
+
 jobs:
   build:
     runs-on: ubuntu-latest
     container: fedora:latest
     steps:
       - name: Tools
-        run: dnf -y install git python3 bash zsh rpm-build createrepo_c
+        run: dnf -y install git python3 bash zsh rpm-build
       - uses: actions/checkout@v5
       - name: Version
         id: v
@@ -32,46 +39,86 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
       - name: Unit tests
         run: python3 tests/run_ci.py
-      - name: Smoke test
-        run: |
-          python3 -m cmdhelp -e 'tar -xzvf a.tgz -C /tmp' --no-color
-          python3 -m cmdhelp -s tcpdump -m min --no-color | head -5
-      - name: Build RPM
+      - name: Build RPM + pyz
         run: sh packaging/build_rpm.sh "${{ steps.v.outputs.version }}"
-      - name: Install test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/*.rpm
+            dist/cmdhelp.pyz
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    container: rockylinux:8          # EL8-era rpmsign: signatures every rpm from EL7 on can verify
+    steps:
+      - name: Tools
+        run: dnf -y -q install rpm-sign createrepo_c gnupg2 git
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Sign RPMs, build + sign repository
+        env:
+          RPM_GPG_PRIVATE_KEY: ${{ secrets.RPM_GPG_PRIVATE_KEY }}
+          CMDHELP_GPG_PASSPHRASE: ${{ secrets.RPM_GPG_PASSPHRASE }}
         run: |
-          dnf -y install dist/*.rpm
-          cmdhelp -e 'iptables -L -n -v' --no-color
-      - name: Build dnf repo
-        run: |
-          mkdir -p site/rpm
-          cp dist/*.rpm site/rpm/
-          createrepo_c --general-compress-type=gz site/rpm   # gz metadata: readable by EL7 yum
-          cat > site/cmdhelp.repo <<'EOF'
-          [cmdhelp]
-          name=cmdhelp
-          baseurl=https://arkadiese.github.io/cmdhelp/rpm/
-          enabled=1
-          gpgcheck=0
-          repo_gpgcheck=0
-          metadata_expire=6h
-          EOF
-          sed -i 's/^ *//' site/cmdhelp.repo
+          umask 077
+          KEYFILE=$(mktemp)
+          if [ -n "$RPM_GPG_PRIVATE_KEY" ]; then printf '%s\n' "$RPM_GPG_PRIVATE_KEY" > "$KEYFILE"; fi
+          CMDHELP_GPG_KEY_FILE="$KEYFILE" sh packaging/sign_and_repo.sh dist site "$SITE_URL"
+          shred -u "$KEYFILE" 2>/dev/null || rm -f "$KEYFILE"
           cp README.md site/index.md
-      - name: GitHub Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site
+
+  verify:
+    needs: sign
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        image: ["centos:7", "rockylinux:8", "rockylinux:9", "fedora:latest"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - name: Install from the repo like a user (gpgcheck when signed) + tamper test
+        run: docker run --rm -v "$PWD:/w" ${{ matrix.image }} sh /w/packaging/verify_repo.sh /w/site
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: GitHub Release assets (signed RPM, pyz, public key)
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name }}
           files: |
-            dist/*.rpm
+            site/rpm/*.rpm
             dist/cmdhelp.pyz
+            site/RPM-GPG-KEY-cmdhelp
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
   deploy:
-    needs: build
+    needs: publish
     runs-on: ubuntu-latest
     environment:
       name: github-pages
