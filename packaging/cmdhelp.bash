@@ -1,5 +1,6 @@
 _cmdhelp_run() { /usr/bin/cmdhelp "$@"; }
-# cmdhelp bash integration: Ctrl+Space, Alt+h (Esc h) or Ctrl+X h opens the helper with the current line.
+# cmdhelp bash integration: Ctrl+Space, Alt+h (Esc h) or Ctrl+X h opens the helper with the current line
+# (bash 4.0-4.2 on EL6/EL7: Ctrl+Space or Ctrl+]).
 # The helper gets the last command, its exit status and the current line via the environment. Output is never read.
 _cmdhelp_widget() {
   local st=$? f last
@@ -10,13 +11,19 @@ _cmdhelp_widget() {
   if [ -s "$f" ]; then READLINE_LINE=$(cat "$f"); READLINE_POINT=${#READLINE_LINE}; fi
   rm -f "$f"
 }
-# keys run the widget, then readline's redraw-current-line, so the prompt (with the picked line)
-# is redrawn even after the plain menu printed to the terminal
-bind -x '"\C-x%w": _cmdhelp_widget'
-bind '"\C-x%r": redraw-current-line'
-bind '"\C-@": "\C-x%w\C-x%r"'
-bind '"\eh": "\C-x%w\C-x%r"'
-bind '"\C-xh": "\C-x%w\C-x%r"'
+if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 3 ]; }; then
+  # bash 4.3+: keys run the widget, then readline's redraw-current-line
+  bind -x '"\C-x%w": _cmdhelp_widget'
+  bind '"\C-x%r": redraw-current-line'
+  bind '"\C-@": "\C-x%w\C-x%r"'
+  bind '"\eh": "\C-x%w\C-x%r"'
+  bind '"\C-xh": "\C-x%w\C-x%r"'
+else
+  # bash 4.0-4.2 (EL6, EL7) can run bind -x only from single keys of the main keymap: multi-key
+  # sequences (Ctrl+X h, Esc h) fail with "cannot find keymap for command". Ctrl+Space and Ctrl+].
+  bind -x '"\C-@": _cmdhelp_widget'
+  bind -x '"\C-]": _cmdhelp_widget'
+fi
 # ?? <line> explains a line; ?? alone explains the previous command, its exit status and what to try next
 cmdexplain() {
   local st=$?

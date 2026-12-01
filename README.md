@@ -24,6 +24,8 @@ On EL6 (CentOS 6, RHEL 6, OL6), enable EPEL first. yum then installs EPEL's `pyt
 `cmdhelp -e`, `cmdhelp -s` and `--context` work in full. The keybinding opens a **plain numbered menu** instead
 of the live one, because the bundled prompt_toolkit needs Python 3.6. It has the same suggestions: type a number
 to put it on your prompt, type words to filter, or press Enter to keep your line.
+If the box also has a Python 3.6+ from somewhere else (IUS `python36u`, Software Collections), `/usr/bin/cmdhelp` uses
+the newest `python3.x` it finds, and you get the full live menu.
 You can force the plain menu anywhere with `CMDHELP_SIMPLE=1`, for example in a terminal where the live menu misbehaves.
 
 The package installs `/usr/bin/cmdhelp` and changes nobody's shell until they opt in:
@@ -50,6 +52,7 @@ For a server where you don't want to install anything, copy only `cmdhelp.pyz` (
 | Key / command | What it does |
 |---|---|
 | **Ctrl+Space**, **Alt+h** (or **Esc** then **h**), **Ctrl+X** then **h** in bash/zsh | Opens the helper with whatever you already typed. Ctrl+X h works in terminals that swallow the others (MobaXterm, PuTTY). |
+| **Ctrl+Space** or **Ctrl+]** on bash 4.1/4.2 (EL6, EL7) | Those bash versions can't run a keybinding function from a two-key sequence, so they get two single keys instead. |
 | `cmdhelp` | Opens the helper standalone (prints the chosen line) |
 | `?? <command line>` | Explains a command line token by token |
 | `??` (no args) | Explains your previous command, what its exit code means, and what to try next |

@@ -1,4 +1,4 @@
-%{!?pkg_version: %global pkg_version 0.4.0}
+%{!?pkg_version: %global pkg_version 0.4.1}
 # Install on EL7 (rpm 4.11) and newer: Fedora's default zstd payload is unreadable for rpm < 4.14,
 # so force gzip and SHA-256 file digests no matter which distro builds the package.
 %global _binary_payload w9.gzdio
@@ -49,7 +49,12 @@ install -d %{buildroot}%{_sysconfdir}/cmdhelp
 install -d %{buildroot}%{_bindir}
 cat > %{buildroot}%{_bindir}/cmdhelp <<'EOF'
 #!/bin/sh
-exec /usr/bin/python3 /usr/share/cmdhelp/cmdhelp.pyz "$@"
+# Use the newest Python 3 on the box: EL6 may have EPEL python34 AND IUS/SCL python3.6 (3.6+ = full menu).
+for py in python3.13 python3.12 python3.11 python3.10 python3.9 python3.8 python3.7 python3.6 python3; do
+  if command -v "$py" >/dev/null 2>&1; then exec "$py" /usr/share/cmdhelp/cmdhelp.pyz "$@"; fi
+done
+echo "cmdhelp: no python3 found" >&2
+exit 127
 EOF
 chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 
@@ -63,6 +68,12 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
+* Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.4.1-1
+- bash 4.0-4.2 (EL6/EL7): keys are Ctrl+Space and Ctrl+] (bind -x can't run from multi-key
+  sequences there: "cannot find keymap for command"); 4.3+ unchanged
+- plain menu draws on the alternate screen, so the prompt is redrawn cleanly on any bash
+- /usr/bin/cmdhelp runs the newest python3.x installed (e.g. IUS python3.6 on EL6: full menu)
+
 * Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.4.0-1
 - Subcommands read from local man pages (tmux, virsh layout), with aliases and per-subcommand
   options explained from the man text; prefix abbreviations for tmux and ip (tmux a, ip a, ip r)

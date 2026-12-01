@@ -77,6 +77,10 @@ def _line_mode(tin):
 def run_simple(kb, mode="normal", initial="", result_file=None, ctx=None):
     tin, tout = _open_tty()
     saved = _line_mode(tin)
+    alt = hasattr(tout, "isatty") and tout.isatty()
+    if alt:                       # draw on the alternate screen; the shell prompt is untouched underneath
+        tout.write("\033[?1049h\033[H\033[2J")
+        tout.flush()
     color = hasattr(tout, "isatty") and tout.isatty() and not os.environ.get("NO_COLOR")
     c = C if color else dict((k, "") for k in C)
     line = (initial or "").strip()
@@ -124,8 +128,8 @@ def run_simple(kb, mode="normal", initial="", result_file=None, ctx=None):
     except KeyboardInterrupt:
         result = None
     finally:
-        try:   # leave the cursor on a clean line so bash/zsh redraw the prompt (with the picked line) cleanly
-            tout.write("\n" if not color else "\r\033[J")
+        try:   # back to the normal screen: cursor is where the prompt was, so the shell redraws in place
+            tout.write("\033[?1049l" if alt else "\n")
             tout.flush()
         except (IOError, OSError, ValueError):
             pass
