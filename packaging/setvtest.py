@@ -71,6 +71,18 @@ class Shell(object):
             pass
 
 
+def say(text):
+    """Print ASCII-safely: Python 3.4 on EL6 with LANG=C can't encode the mask glyphs to stdout."""
+    sys.stdout.write(text.encode("ascii", "backslashreplace").decode("ascii") + "\n")
+    sys.stdout.flush()
+
+
+def annotate(title, text):
+    """GitHub turns this into a public annotation (the runner reads docker's stdout)."""
+    msg = text[-1500:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    say("::error title=%s::%s" % (title, msg))
+
+
 def strip(s):
     return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", s).replace("\r", "")
 
@@ -83,16 +95,14 @@ def main(path):
 
     def check(name, ok, detail=""):
         results.append(ok)
-        print("%-46s %s%s" % (name, "OK" if ok else "FAILED", "" if ok else "   " + detail[-300:]))
-        if not ok:   # GitHub turns this into a public annotation (the runner reads docker's stdout)
-            msg = ("bash %s: %s\n%s" % (state["bash"], name, detail[-1500:])).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
-            print("::error title=setv check failed::%s" % msg)
-            sys.stdout.flush()
+        say("%-46s %s%s" % (name, "OK" if ok else "FAILED", "" if ok else "   " + detail[-300:]))
+        if not ok:
+            annotate("setv check failed", "bash %s: %s\n%s" % (state["bash"], name, detail))
 
     try:
         ver = strip(sh.run("echo V=${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"))
         state["bash"] = re.search(r"V=(\d+\.\d+)", ver).group(1)
-        print("bash", state["bash"])
+        say("bash " + state["bash"])
 
         sh.send("setv -sl DBPASS\n")
         sh.expect("DBPASS: ")
@@ -149,11 +159,18 @@ def main(path):
     finally:
         sh.close()
     if all(results):
-        print("setv: all checks OK")
+        say("setv: all checks OK")
         return 0
-    print("setv: FAILED")
+    say("setv: FAILED")
     return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    try:
+        sys.exit(main(sys.argv[1]))
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        annotate("setvtest crashed", traceback.format_exc())
+        sys.exit(1)
