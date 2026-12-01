@@ -21,8 +21,14 @@ def C(cmd, minimal, normal, verbose=None, tags=""):
             "verbose": verbose or normal, "tags": tags.split()}
 
 
+def K(keys, minimal, normal):
+    """A key binding used INSIDE the program (tmux prefix keys, less, vim...). Shown as a hint,
+    never inserted into the shell prompt."""
+    return {"keys": keys, "min": minimal, "normal": normal}
+
+
 def cmd(name, minimal, normal, verbose, flags=(), combos=(), pitfalls=(),
-        oldstyle=False, subcommands=None, see=()):
+        oldstyle=False, subcommands=None, see=(), keys=(), abbrev=False):
     REG[name] = {
         "summary": {"min": minimal, "normal": normal, "verbose": verbose},
         "flags": list(flags),
@@ -31,5 +37,7 @@ def cmd(name, minimal, normal, verbose, flags=(), combos=(), pitfalls=(),
         "oldstyle": oldstyle,          # accepts bundled letters without dash (tar xzf, ps aux)
         "subcommands": subcommands or {},
         "see": list(see),
+        "keys": list(keys),
+        "abbrev_subs": abbrev,      # accepts unique prefixes of subcommands (tmux a, ip a)
         "source": "curated",
     }

@@ -66,9 +66,18 @@ def parse_tldr(path):
     return name, desc, more, examples
 
 
+sys.path.insert(0, HERE)
+from keys import is_keypress  # noqa: E402
+
+
 def tldr_compact(name, desc, more, examples):
     # compact form expanded at runtime by cmdhelp.kb.expand_tldr
-    return {"t": 1, "d": desc, "u": more, "x": [[e["desc"], e["cmd"], ["|".join(a) for a in e["flags"]]] for e in examples]}
+    out = {"t": 1, "d": desc, "u": more,
+           "x": [[e["desc"], e["cmd"], ["|".join(a) for a in e["flags"]]] for e in examples if not is_keypress(e["cmd"])]}
+    keys = [[e["desc"], e["cmd"]] for e in examples if is_keypress(e["cmd"])]
+    if keys:
+        out["k"] = keys
+    return out
 
 
 def tldr_entry(name, desc, more, examples):
@@ -82,10 +91,12 @@ def tldr_entry(name, desc, more, examples):
                 flags[key] = {"names": alts, "arg": None, "min": short(ex["desc"], 3),
                               "normal": f"Used for: {ex['desc']}.", "verbose": f"Used for: {ex['desc']}. Example: {ex['cmd']}"}
     combos = [{"cmd": ex["cmd"], "min": short(ex["desc"]), "normal": ex["desc"] + ".",
-               "verbose": ex["desc"] + ".", "tags": []} for ex in examples]
+               "verbose": ex["desc"] + ".", "tags": []} for ex in examples if not is_keypress(ex["cmd"])]
     return {"summary": {"min": short(d0, 4), "normal": d0, "verbose": verbose},
             "flags": list(flags.values()), "combos": combos, "pitfalls": [], "oldstyle": False,
-            "subcommands": {}, "see": [], "source": "tldr", "url": more}
+            "subcommands": {}, "see": [], "source": "tldr", "url": more,
+            "keys": [{"keys": ex["cmd"], "min": short(ex["desc"]), "normal": ex["desc"] + "."}
+                     for ex in examples if is_keypress(ex["cmd"])]}
 
 
 cmds = {}
@@ -114,6 +125,8 @@ for name, cur in _dsl.REG.items():
         cur["combos"] += extra
         names = {n for f in cur["flags"] for n in f["names"]}
         cur["flags"] += [f for f in base["flags"] if not set(f["names"]) & names]
+        have_keys = {k["keys"] for k in cur.get("keys", [])}
+        cur["keys"] = cur.get("keys", []) + [k for k in base.get("keys", []) if k["keys"] not in have_keys]
         cur["url"] = base.get("url")
     cur["source"] = "curated+tldr" if base else "curated"
     cmds[name] = cur

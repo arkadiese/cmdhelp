@@ -17,7 +17,8 @@ from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.styles import Style
 
 from .kb import MODES, PREFIX_CMDS
-from .explain import tokenize, split_segments, render_text, render_command, explain, unsupported_long_opts
+from .explain import tokenize, split_segments, render_text, render_command, explain, unsupported_long_opts, \
+    resolve_sub, man_sub_flags
 from .context import Context, suggestions as ctx_suggestions, fill as ctx_fill, render_context
 
 MODE_LABEL = {"min": "MINIMAL", "normal": "NORMAL", "verbose": "VERBOSE"}
@@ -102,6 +103,9 @@ class HelperCompleter(Completer):
         if entry and positional and self.kb.has(cmd + "-" + positional[0]):
             sub_entry_name = cmd + "-" + positional[0]
         e = self.kb.get(sub_entry_name, man="cached") if sub_entry_name else entry
+        # subcommand documented in the parent's man page (tmux capture-pane): use ITS options
+        real_sub = resolve_sub(e, positional[0]) if (e and positional and not sub_entry_name) else None
+        sub_flags = man_sub_flags(e, real_sub) if real_sub else None
         if not e:
             for c in self.paths.get_completions(Document(cur, len(cur)), complete_event):
                 yield c
@@ -122,7 +126,7 @@ class HelperCompleter(Completer):
             used = set(done)
             emitted = set()
             later = []
-            for f in e["flags"]:
+            for f in (sub_flags or e["flags"]):
                 for n in f["names"]:
                     if n.startswith(cur) and n not in emitted:
                         emitted.add(n)
@@ -162,10 +166,19 @@ class HelperCompleter(Completer):
 
         # ---- subcommands (first positional) ----
         subs = e.get("subcommands") or {}
+        sub_items = []
         if not positional and subs and not sub_entry_name:
-            for s, d in sorted(subs.items(), key=lambda kv: (not kv[0].startswith(cur), kv[0])):
-                if s.startswith(cur):
-                    yield Completion(s, start_position=-len(cur), display=s, display_meta=self._meta(d), style="class:sub")
+            aliases = e.get("sub_alias") or {}
+            for s, d in sorted(subs.items()):
+                if not s.startswith(cur):
+                    continue
+                if not cur and s in aliases:
+                    continue          # bare space: canonical names only; aliases show once you type a prefix
+                sub_items.append(Completion(s, start_position=-len(cur), display=s, display_meta=self._meta(d), style="class:sub"))
+        if cur:                       # typing a word: matching subcommands first
+            for c in sub_items:
+                yield c
+            sub_items = []
 
         # ---- ready-made combos: filter by keywords typed after the command ----
         keywords = [w.lower() for w in (positional + ([cur] if cur else [])) if not w.startswith("-")]
@@ -194,10 +207,35 @@ class HelperCompleter(Completer):
                 break
         for c in later:
             yield c
+        for c in sub_items:           # bare space: use cases first, then the subcommand list
+            yield c
         # ---- paths ----
         if cur and ("/" in cur or cur.startswith(".") or cur.startswith("~")):
             for c in self.paths.get_completions(Document(cur, len(cur)), complete_event):
                 yield c
+
+
+def summary_line(kb, line):
+    """'tmux: 25 use cases · 13 options (type -) · 95 subcommands · 21 keys · F3 cheat sheet' for the
+    command being typed, so it's obvious there is more than the first screen of suggestions."""
+    segs = [x for x, sep in split_segments(tokenize(line)) if x]
+    if not segs:
+        return ""
+    cmd, _ = _real_cmd(segs[-1])
+    e = kb.get(cmd, man="cached") if cmd else None
+    if not e:
+        return ""
+    parts = ["%d use cases" % len(e.get("combos", []))]
+    if e.get("flags"):
+        parts.append("%d options (type -)" % len(e["flags"]))
+    subs = e.get("subcommands") or {}
+    if subs:
+        real = len(set(e.get("sub_alias", {}).get(n, n) for n in subs))
+        parts.append("%d subcommands" % real)
+    if e.get("keys"):
+        parts.append("%d keys" % len(e["keys"]))
+    parts.append("F3 cheat sheet")
+    return "\033[2m%s: %s\033[0m\n" % (cmd, " \u00b7 ".join(parts))
 
 
 HELP = """<b>cmdhelp</b>  interactive shell command helper
@@ -254,6 +292,7 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
                 if c:
                     kb.enrich_async(c, state.on_kb_change)
             head = ("\033[2mpreview of highlighted suggestion:\033[0m\n" if preview else "")
+            head += summary_line(kb, line)
             txt = head + "\033[1m$ " + line + "\033[0m\n\n" + render_text(kb, line, state.mode, man="cached")
         lines = txt.split("\n")
         state.scroll = max(0, min(state.scroll, len(lines) - 1))

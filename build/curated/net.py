@@ -155,6 +155,7 @@ cmd("ip", "network config", "Show/manipulate addresses, links, routes, neighbour
            F("-s -stats", "stats", "Show statistics (errors, drops).", ""),
            F("-j -json", "json", "JSON output (pipe to jq).", ""),
            F("-d -details", "details", "Detailed info (vlan id, bridge, etc).", "")],
+    abbrev="first",      # ip resolves prefixes by its own table order: a=addr, l=link, r=route, n=neigh
     subcommands={"addr": "addresses", "link": "interfaces", "route": "routing table", "neigh": "ARP/NDP cache", "rule": "policy routing", "netns": "network namespaces"},
     combos=[C("ip -br -c a", "quick overview", "Interfaces, state and IPs, one line each.", "", "show"),
             C("ip r", "routes", "Routing table.", "", "route"),

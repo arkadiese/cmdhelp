@@ -68,6 +68,19 @@ Inside the helper:
 
 Nothing is ever executed. The helper only edits your prompt line.
 
+## Subcommands and keys
+
+For tools built around subcommands (tmux, virsh, ...), cmdhelp reads the subcommand list straight from **your** man
+page. That includes aliases (`attach` = `attach-session`) and each subcommand's own options, explained from the man
+text. So `tmux capture-pane -S -100` explains `-S` as the start line, not tmux's global socket option.
+Tools that accept abbreviations are understood too: `tmux a` = attach-session, `ip a` = addr, `ip r` = route.
+
+Key bindings used *inside* a program (`Ctrl+b d` in tmux, and the `<Ctrl ...>` examples on 119 tldr pages) are shown
+as hints under "Keys inside ..." and are never pasted onto your prompt.
+
+While you type, the pane shows how much there is for the command, for example
+`tmux: 25 use cases · 8 options (type -) · 95 subcommands · 21 keys · F3 cheat sheet`.
+
 ## Context: it knows what you just did
 
 When you open the helper on an empty line, it starts from three things the shell already knows:
@@ -117,7 +130,7 @@ The shell passes these in environment variables of a short-lived subshell, never
 
 | Source | Coverage |
 |---|---|
-| Hand-curated entries | 41 core tools in depth: dnf, tar, gzip, gunzip, zip, unzip, xz, grep, awk, sed, find, xargs, sort, uniq, cut, cat, head, tail, wc, tr, tcpdump, iptables, ss, ip, curl, ssh, rsync, nc, nmap, dig, ls, ps, kill, systemctl, journalctl, chmod, chown, du, df, lsof, openssl. Every flag has 3 text levels, plus use cases and pitfalls drawn from the most-voted StackOverflow/unix.SE/ServerFault questions. |
+| Hand-curated entries | 42 core tools in depth: dnf, tmux, tar, gzip, gunzip, zip, unzip, xz, grep, awk, sed, find, xargs, sort, uniq, cut, cat, head, tail, wc, tr, tcpdump, iptables, ss, ip, curl, ssh, rsync, nc, nmap, dig, ls, ps, kill, systemctl, journalctl, chmod, chown, du, df, lsof, openssl. Every flag has 3 text levels, plus use cases and pitfalls drawn from the most-voted StackOverflow/unix.SE/ServerFault questions. |
 | tldr-pages (GitHub, CC-BY 4.0) | 6,830 commands with community-written use cases (common + linux pages) |
 | Your local man pages | Parsed in a background thread the first time you use a command, so typing never waits on `man`. Cached in `~/.cache/cmdhelp`, and re-parsed when the man page changes (path + mtime) or the parser version changes. Best-effort: curated and tldr text always wins. |
 | Ranking | A list of 544 commands in 60+ categories (`build/top500.txt`), re-ranked live by your `~/.bash_history` / `~/.zsh_history` |

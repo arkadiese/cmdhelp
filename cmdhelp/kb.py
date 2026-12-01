@@ -16,7 +16,7 @@ from collections import Counter
 MODES = ("min", "normal", "verbose")
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "cmdhelp")
 MAN_CACHE_FILE = "man_flags.v2.json"
-PARSER_VERSION = 3          # bump when parse_man_text changes: invalidates every cached entry
+PARSER_VERSION = 5          # bump when parse_man_text changes: invalidates every cached entry
 MAN_TIMEOUT = 4
 PREFIX_CMDS = {"sudo", "doas", "time", "nohup", "nice", "ionice", "watch", "env", "exec", "command", "builtin", "xargs", "timeout", "strace", "chroot"}
 
@@ -45,6 +45,7 @@ class KB(object):
         self._man_disk = None        # lazily loaded disk cache {"v":..,"cmds":{name:{path,mtime,flags}}}
         self._man_valid = {}         # name -> flags, validated against the man page during this process
         self._man_longopts = {}      # name -> frozenset of every --option the local man page mentions
+        self._man_subs = {}          # name -> {sub: {alias, desc, usage}} from the local man page
         self._man_pending = set()
         self.history = Counter()
         self._load_history()
@@ -72,14 +73,28 @@ class KB(object):
         if man == "none" or not re.match(r"^[\w.+-]+$", name):
             return base
         flags = self.man_flags(name) if man == "sync" else self.cached_man_flags(name)
-        if not flags:
+        subs = self.man_subs(name)
+        if not flags and not subs:
             return base
         hit = self._merged.get(name)
-        if hit and hit[0] is flags:
-            return hit[1]
-        merged = merge_man_flags(base, flags)
-        self._merged[name] = (flags, merged)
+        if hit and hit[0] is flags and hit[1] is subs:
+            return hit[2]
+        merged = merge_man_flags(base, flags or [], subs)
+        self._merged[name] = (flags, subs, merged)
         return merged
+
+    def man_subs(self, name):
+        """Subcommands from the local man page (only once man data was loaded for `name`)."""
+        with self._man_lock:
+            if name in self._man_subs:
+                return self._man_subs[name]
+            rec = (self._man_disk or {}).get("cmds", {}).get(name) if self._man_disk is not None else None
+            if rec is None and self._man_disk is None:
+                rec = self._load_disk()["cmds"].get(name)
+            subs = (rec or {}).get("subs") or None
+            if subs is not None:
+                self._man_subs[name] = subs
+            return subs
 
     def _expand_tldr(self, name, e):
         desc = e.get("d") or [name]
@@ -98,6 +113,7 @@ class KB(object):
         return {"summary": {"min": _short(d0), "normal": d0, "verbose": verbose},
                 "flags": list(flags.values()), "combos": combos, "pitfalls": [], "oldstyle": False,
                 "subcommands": e.get("s", {}), "see": [], "source": "tldr", "url": e.get("u"),
+                "keys": [{"keys": k, "min": _short(d), "normal": d + "."} for d, k in e.get("k", [])],
                 "category": e.get("category")}
 
     def summary(self, name, mode):
@@ -200,14 +216,22 @@ class KB(object):
             if rec and rec.get("path") == path and rec.get("mtime") == mtime:
                 self._man_valid[name] = rec.get("flags") or []
                 self._man_longopts[name] = frozenset(rec.get("longopts") or ())
+                if rec.get("subs"):
+                    self._man_subs[name] = rec["subs"]
                 return self._man_valid[name]
         text = read_man(name) if path else ""
         flags = parse_man_text(text)
         longopts = man_longopts(text)
+        subs = parse_man_subcommands(text)
         with self._man_lock:
-            self._load_disk()["cmds"][name] = {"path": path, "mtime": mtime, "flags": flags, "longopts": sorted(longopts)}
+            self._load_disk()["cmds"][name] = {"path": path, "mtime": mtime, "flags": flags, "longopts": sorted(longopts),
+                                                 "subs": subs}
             self._man_valid[name] = flags
             self._man_longopts[name] = frozenset(longopts)
+            if subs:
+                self._man_subs[name] = subs
+            else:
+                self._man_subs.pop(name, None)
             self._save_disk()
         return flags
 
@@ -253,7 +277,7 @@ class KB(object):
         return t
 
 
-def merge_man_flags(base, man):
+def merge_man_flags(base, man, subs=None):
     """Return a NEW entry: base flags first (curated/tldr win), man flags added; tldr texts upgraded."""
     e = dict(base)
     flags = [dict(f) for f in base["flags"]]
@@ -273,6 +297,17 @@ def merge_man_flags(base, man):
         extra.append(f)
     e["flags"] = flags + extra
     e["man_flags"] = len(man)
+    if subs:
+        merged_subs = dict(base.get("subcommands") or {})
+        for name, info in subs.items():
+            merged_subs.setdefault(name, info["desc"])
+            if info.get("alias"):
+                merged_subs.setdefault(info["alias"], "= %s: %s" % (name, info["desc"]))
+        e["subcommands"] = merged_subs
+        e["sub_usage"] = dict((n, i["usage"]) for n, i in subs.items())
+        e["sub_alias"] = dict((i["alias"], n) for n, i in subs.items() if i.get("alias"))
+        e["sub_flags"] = dict((n, i.get("flags") or []) for n, i in subs.items())
+        e["man_subs"] = len(subs)
     return e
 
 
@@ -326,6 +361,99 @@ LONGOPT_RE = re.compile(r"(?<![\w-])--([A-Za-z0-9][\w-]*)")
 def man_longopts(text):
     """All long option names mentioned anywhere in a man page (without the leading --)."""
     return set(LONGOPT_RE.findall(text or ""))
+
+
+SUB_LINE = re.compile(r"^( {3,10})([a-z][a-z0-9]*(?:-[a-z0-9]+)+)((?: +[\[<].*)?)\s*$")
+ALIAS_RE = re.compile(r"\(alias: *([a-z0-9-]+)\)")
+SECTION_RE = re.compile(r"^[A-Z][A-Z0-9 ,/&()-]+$")
+NOT_COMMANDS = re.compile(r"OPTION|HOOK|FORMAT|STYLE|ENVIRONMENT|FILES|EXAMPLE|SEE ALSO|BUGS|AUTHOR|NAMES|VARIABLE")
+
+
+def parse_man_subcommands(text):
+    """Subcommands documented in a man page in the tmux/virsh layout:
+           attach-session [-dErx] [-c working-directory] [-t target-session]
+                         (alias: attach)
+                   If run from outside tmux, create a new client ...
+    Returns {name: {"alias", "desc", "usage"}}. Conservative: hyphenated names only; inside sections that
+    describe options/hooks/formats an entry must carry real flags ("[-") to count. Never raises."""
+    try:
+        return _parse_subs(text or "")
+    except Exception:
+        return {}
+
+
+def _parse_subs(text):
+    lines = text.splitlines()
+    out, section = {}, ""
+    for i, line in enumerate(lines):
+        if SECTION_RE.match(line):
+            section = line.strip()
+            continue
+        m = SUB_LINE.match(line)
+        if not m:
+            continue
+        ind, name, usage = len(m.group(1)), m.group(2), m.group(3).strip()
+        if NOT_COMMANDS.search(section) and not usage.startswith("[-"):
+            continue
+        if usage and not usage.startswith("[-") and not usage.startswith("<") and not usage.startswith("[") :
+            continue
+        if usage.startswith("[") and not usage.startswith("[-") and NOT_COMMANDS.search(section):
+            continue
+        j, alias, desc = i + 1, None, []
+        if j >= len(lines) or not lines[j].strip() or (len(lines[j]) - len(lines[j].lstrip())) <= ind:
+            continue                                   # a command is followed by an indented description
+        while j < len(lines) and lines[j].strip() and (len(lines[j]) - len(lines[j].lstrip())) > ind:
+            t = lines[j].strip()
+            a = ALIAS_RE.search(t)
+            if a and alias is None:
+                alias = a.group(1)
+                desc = []                              # anything before the alias line was wrapped usage
+            else:
+                desc.append(t)
+            j += 1
+            if len(" ".join(desc)) > 500:
+                break
+        # keep reading the whole description block (paragraphs at the same depth) for per-flag sentences
+        k = j
+        while k < len(lines) and (not lines[k].strip() or (len(lines[k]) - len(lines[k].lstrip())) > ind) \
+                and len(" ".join(desc)) < 4000:
+            if lines[k].strip():
+                desc.append(lines[k].strip())
+            k += 1
+        d = re.sub(r"(\w)- (\w)", r"\1\2", re.sub(r"\s+", " ", " ".join(desc))).strip()
+        if not d or name in out:
+            continue
+        if not usage and not alias:
+            continue                                   # bare words: copy-mode actions, layout names, ...
+        first = re.split(r"(?<=[.;])\s", d, maxsplit=1)[0]
+        full_usage = (name + " " + usage).strip()
+        out[name] = {"alias": alias, "desc": first[:200], "usage": full_usage[:200],
+                     "flags": _sub_flags(full_usage, d)}
+        if len(out) >= 300:
+            break
+    return out
+
+
+def _sub_flags(usage, text):
+    """[[flag, arg_or_None, sentence]] for one subcommand, from its usage line and description:
+    'capture-pane [-aepP] [-S start-line]' + 'The -S and -E specify the starting and ending line numbers...'"""
+    flags = []
+    for grp in re.findall(r"\[(-[^\]]+)\]", usage):
+        m = re.match(r"^-([A-Za-z0-9]+)(?:\s+([^\]]+))?$", grp.strip())
+        if not m:
+            continue
+        letters, arg = m.group(1), m.group(2)
+        if arg:                                  # [-S start-line]: one flag with a value
+            letters = letters[:1]
+        for ch in letters:
+            flags.append(["-" + ch, (arg or "").strip() or None])
+    sentences = re.split(r"(?<=[.;:])\s+", text)
+    out = []
+    for f, arg in flags:
+        rx = re.compile(r"(?<![\w-])" + re.escape(f) + r"(?![\w-])")
+        hit = next((x for x in sentences if rx.search(x)), None)
+        out.append([f, arg, (hit or "")[:240]])
+    return out
 
 
 def parse_man(name):

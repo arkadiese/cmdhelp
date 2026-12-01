@@ -97,6 +97,36 @@ def tokenize(line):
     return toks
 
 
+def resolve_sub(entry, word):
+    """Subcommand name for `word`: exact name or alias; for tools that accept it (tmux, ip), a unique prefix."""
+    subs = entry.get("subcommands") or {}
+    if word in subs:
+        return entry.get("sub_alias", {}).get(word, word)
+    if entry.get("abbrev_subs") and word and re.match(r"^[a-z][a-z0-9-]*$", word):
+        ordered = [entry.get("sub_alias", {}).get(n, n) for n in subs if n.startswith(word)]
+        names = sorted(set(ordered), key=len)
+        if len(names) == 1 or (names and all(n.startswith(names[0]) for n in names)):
+            return names[0]                    # ip a: addr / address are the same family -> addr
+        if names and entry.get("abbrev_subs") == "first":
+            return ordered[0]                  # ip r -> route: ip picks by its own table order
+    # tmux refuses ambiguous prefixes, so for abbrev=True an ambiguous word stays an argument
+    return None
+
+
+def man_sub_flags(entry, sub):
+    """Flag dicts for a subcommand documented in the parent's man page (tmux, virsh), or None."""
+    raw = (entry.get("sub_flags") or {}).get(sub)
+    if not raw:
+        return None
+    usage = entry.get("sub_usage", {}).get(sub, sub)
+    out = []
+    for f, arg, sentence in raw:
+        text = sentence or ("value: %s" % arg if arg else "option of %s (see: %s)" % (sub, usage))
+        out.append({"names": [f], "arg": arg, "min": " ".join(text.split()[:4]).lower(),
+                    "normal": text, "verbose": "%s  Usage: %s" % (text, usage)})
+    return out
+
+
 def unsupported_long_opts(kb, name, line, man="cached"):
     """Long options in `line` (for command `name`) that the installed version's man page never mentions.
 
@@ -189,7 +219,8 @@ def explain_segment(kb, tokens, mode, man="sync"):
     entry = kb.get(cmd, man=man)
     name_used = cmd
     i += 1
-    # subcommand: git commit -> git-commit page
+    # subcommand: git commit -> git-commit page; tmux capture-pane -> flags from tmux(1)'s description
+    sub_flags = None
     if entry and i < len(tokens) and not tokens[i].startswith("-"):
         sub = tokens[i]
         if kb.has(cmd + "-" + sub):
@@ -200,9 +231,14 @@ def explain_segment(kb, tokens, mode, man="sync"):
             i += 1
         else:
             rows.append((tokens[i - 1], "cmd", entry["summary"][mode]))
-            if sub in entry.get("subcommands", {}):
-                rows.append((sub, "sub", entry["subcommands"][sub]))
+            real = resolve_sub(entry, sub)
+            if real:
+                text = entry["subcommands"].get(sub) or entry["subcommands"].get(real, "")
+                if real != sub and sub not in entry["subcommands"]:
+                    text = "= %s (abbreviation): %s" % (real, entry["subcommands"].get(real, ""))
+                rows.append((sub, "sub", text))
                 i += 1
+                sub_flags = man_sub_flags(entry, real)
     elif entry:
         rows.append((tokens[i - 1], "cmd", entry["summary"][mode]))
     else:
@@ -212,7 +248,7 @@ def explain_segment(kb, tokens, mode, man="sync"):
 
     # only for plain commands: subcommand options (git commit --amend) live in other man pages
     unsupported = set(unsupported_long_opts(kb, cmd, " ".join(tokens), man)) if name_used == cmd else set()
-    idx = FlagIndex(entry)
+    idx = FlagIndex({"flags": sub_flags}) if sub_flags else FlagIndex(entry)
     if name_used and name_used != cmd and kb.get(cmd, man=man):   # subcommand page: fall back to parent's global options
         parent = FlagIndex(kb.get(cmd, man=man))
         for k, v in parent.by.items():
@@ -344,7 +380,7 @@ def _guess_arg(t, cmd=None):
 def explain(kb, line, mode="normal", man="sync"):
     """Return dict: rows per segment + related pitfalls/combos for verbose mode."""
     toks = tokenize(line)
-    result = {"segments": [], "pitfalls": [], "related": [], "see": []}
+    result = {"segments": [], "pitfalls": [], "related": [], "see": [], "keys": []}
     for seg, sep in split_segments(toks):
         if sep:
             result["segments"].append({"sep": sep, "text": SEP_TOKENS[sep]})
@@ -357,6 +393,8 @@ def explain(kb, line, mode="normal", man="sync"):
             e = kb.get(name, man=man)
             result["pitfalls"] += [(name, p) for p in e.get("pitfalls", [])]
             result["see"] += e.get("see", [])
+            if e.get("keys"):
+                result["keys"].append((name.split("-")[0], e["keys"], len(seg) == 1))
             used = set(r[0] for r in rows if r[1] == "flag")
             scored = []
             for c in e.get("combos", []):
@@ -406,6 +444,17 @@ def render_text(kb, line, mode="normal", color=True, man="sync"):
         for tok, kind, text in s["rows"]:
             indent = "" if kind in ("cmd", "prefix", "env") else "  "
             out.append("%s%s%s%s  %s" % (indent, c.get(kind, ""), tok.ljust(width - len(indent)), c["r"], text))
+    # key bindings used INSIDE the program: hints only. Shown for the bare command, or always in verbose.
+    for prog, keys, bare in res["keys"]:
+        if not (bare or mode == "verbose"):
+            continue
+        out.append("")
+        out.append("%sKeys inside %s:%s" % (c["b"], prog, c["r"]))
+        kw = min(max(len(k["keys"]) for k in keys), 18)
+        for k in keys[:(100 if mode == "verbose" else 10)]:
+            out.append("  %s%s%s  %s" % (c["flag"], k["keys"].ljust(kw), c["r"], k["normal"]))
+        if mode != "verbose" and len(keys) > 10:
+            out.append("  %s... %d more: F3 cheat sheet or verbose mode%s" % (c["dim"], len(keys) - 10, c["r"]))
     if mode == "verbose":
         if res["pitfalls"]:
             out.append("")
@@ -453,6 +502,18 @@ def render_command(kb, name, mode="normal", color=True, limit=None, man="sync"):
             out.append("  %s%-28s%s %s" % (c["flag"], n, c["r"], f[mode] if mode in f else f["normal"]))
         if len(flags) > flimit:
             out.append(c["dim"] + "  ... %d more (verbose mode shows all)" % (len(flags) - flimit) + c["r"])
+        out.append("")
+    keys = e.get("keys") or []
+    if keys:
+        out.append(c["b"] + "Keys inside %s:" % name.split("-")[0] + c["r"])
+        kw = min(max(len(k["keys"]) for k in keys), 18)
+        for k in keys[:({"min": 10, "normal": 30, "verbose": 200}[mode])]:
+            out.append("  %s%s%s  %s" % (c["flag"], k["keys"].ljust(kw), c["r"], k["min"] if mode == "min" else k["normal"]))
+        out.append("")
+    if mode != "min" and e.get("subcommands") and mode != "verbose":
+        n = len(e["subcommands"])
+        out.append(c["dim"] + "%d subcommands%s: verbose mode lists them all" % (
+            n, " (from your man page)" if e.get("man_subs") else "") + c["r"])
         out.append("")
     if mode == "verbose" and e.get("subcommands"):
         out.append(c["b"] + "Subcommands:" + c["r"])

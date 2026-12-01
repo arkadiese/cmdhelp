@@ -1,4 +1,4 @@
-%{!?pkg_version: %global pkg_version 0.3.3}
+%{!?pkg_version: %global pkg_version 0.4.0}
 # Install on EL7 (rpm 4.11) and newer: Fedora's default zstd payload is unreadable for rpm < 4.14,
 # so force gzip and SHA-256 file digests no matter which distro builds the package.
 %global _binary_payload w9.gzdio
@@ -63,13 +63,16 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
-* Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.3-1
-- Installs on EL6: require /bin/sh instead of /usr/bin/sh; runs on EPEL's python34
-- Plain-terminal numbered menu when prompt_toolkit can't run (Python < 3.6)
-
-* Mon Nov 30 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.2-1
-- Release pipeline signs RPMs and repository metadata with GPG (RSA, signed on EL8 rpm for EL7+ compatibility)
-- Repo file switches to gpgcheck=1 and repo_gpgcheck=1 once the signing key is configured
+* Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.4.0-1
+- Subcommands read from local man pages (tmux, virsh layout), with aliases and per-subcommand
+  options explained from the man text; prefix abbreviations for tmux and ip (tmux a, ip a, ip r)
+- Key bindings (tldr <Ctrl b><d> examples, curated tmux keys) shown as hints, never inserted
+- Hand-curated tmux: persistent SSH sessions, detached jobs, capture-pane/pipe-pane, version traps
+- Pane summary: "N use cases, N options, N subcommands, N keys, F3 cheat sheet"
+- EL6 support: requires /bin/sh (not /usr/bin/sh); runs on EPEL's python34
+- Plain numbered menu when prompt_toolkit can't run (Python < 3.6) or CMDHELP_SIMPLE=1
+- bash keys are macros (widget + redraw-current-line): prompt redrawn cleanly after output
+- Release pipeline GPG-signs RPMs and repo metadata (RSA, signed on EL8 rpm, verified on EL6-EL9 + Fedora)
 
 * Mon Nov 30 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.1-1
 - Options newer than the installed tool are detected from its local man page: such use cases
