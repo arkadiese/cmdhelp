@@ -77,6 +77,9 @@ def main(snippet):
             failures.append("keymap error printed")
         if failures:
             sys.stdout.write("--- terminal output ---\n%s\n" % out.decode("utf-8", "replace")[-2000:])
+            msg = ("bash %d.%d: %s\n%s" % (ver[0], ver[1], ", ".join(failures),
+                   out.decode("utf-8", "replace")[-1200:])).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+            print("::error title=keytest failed::%s" % msg)
             print("FAILED: %s" % ", ".join(failures))
             return 1
         print("all keys OK")

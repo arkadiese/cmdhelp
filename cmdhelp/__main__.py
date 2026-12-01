@@ -197,7 +197,14 @@ def main(argv=None):
 
     if a.init == "setv" or a.init_static == "setv":
         import pkgutil
-        sys.stdout.write(pkgutil.get_data("cmdhelp", "data/setv.bash").decode("utf-8"))
+        data = pkgutil.get_data("cmdhelp", "data/setv.bash")
+        out = getattr(sys.stdout, "buffer", None)
+        if out is not None:            # raw bytes: works even with LANG=C on Python 3.6 (EL7)
+            sys.stdout.flush()
+            out.write(data)
+            out.flush()
+        else:
+            sys.stdout.write(data.decode("utf-8"))
         return 0
     if a.init_static:
         sys.stdout.write(STATIC_RUN + SHELL_INIT[a.init_static])

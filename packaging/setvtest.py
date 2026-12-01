@@ -79,13 +79,20 @@ def main(path):
     sh = Shell(path)
     results = []
 
+    state = {"bash": "?"}
+
     def check(name, ok, detail=""):
         results.append(ok)
         print("%-46s %s%s" % (name, "OK" if ok else "FAILED", "" if ok else "   " + detail[-300:]))
+        if not ok:   # GitHub turns this into a public annotation (the runner reads docker's stdout)
+            msg = ("bash %s: %s\n%s" % (state["bash"], name, detail[-1500:])).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+            print("::error title=setv check failed::%s" % msg)
+            sys.stdout.flush()
 
     try:
         ver = strip(sh.run("echo V=${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"))
-        print("bash", re.search(r"V=(\d+\.\d+)", ver).group(1))
+        state["bash"] = re.search(r"V=(\d+\.\d+)", ver).group(1)
+        print("bash", state["bash"])
 
         sh.send("setv -sl DBPASS\n")
         sh.expect("DBPASS: ")
