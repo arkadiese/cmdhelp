@@ -19,6 +19,7 @@ class Shell(object):
     def __init__(self, setv_path):
         self.tmp = tempfile.mkdtemp()
         self.hist = os.path.join(self.tmp, "hist")
+        open(self.hist, "w").close()   # readline < 6.3 (bash 4.1) appends with O_APPEND and no O_CREAT
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.tmp, "TERM": "xterm",
                "LANG": "en_US.UTF-8", "HISTFILE": self.hist, "COLUMNS": "200"}
         self.pid, self.fd = pty.fork()
