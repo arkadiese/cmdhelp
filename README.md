@@ -84,6 +84,20 @@ as hints under "Keys inside ..." and are never pasted onto your prompt.
 While you type, the pane shows how much there is for the command, for example
 `tmux: 25 use cases · 8 options (type -) · 95 subcommands · 21 keys · F3 cheat sheet`.
 
+## Your own history first
+
+Type `curl ` and the first suggestions are **your own past curl lines** (`curl -skv https://host.something/api  [history] used 5x`),
+then the ready-made use cases. They're ranked by how recently, then how often, you used them, and they narrow as you type:
+`curl -s` keeps lines starting that way, and `curl host` keeps lines containing "host". This works for your own scripts too
+(`./deploy.sh `). Highlighting a line explains it in the pane below, so you can see what `-skv` does.
+
+The history files (`~/.bash_history`, `~/.zsh_history`, fish) are read locally and nothing is stored. bash writes its history
+file only when the shell exits, so the keybinding also passes along the current session's last 300 commands through the
+environment, the same way as the last command.
+
+Passwords and tokens are **masked on screen** (`curl -u admin:****`, `Authorization: Bearer ****`, `mysql -p****`,
+`sqlplus scott/****@db`, `https://user:****@host`). Picking the line still inserts the exact text, the same as Ctrl+R.
+
 ## Context: it knows what you just did
 
 When you open the helper on an empty line, it starts from three things the shell already knows:

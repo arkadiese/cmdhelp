@@ -209,6 +209,8 @@ class WidgetContextTest(unittest.TestCase):
         self.assertIn("CMDHELP_LAST_STATUS=2", text)
         self.assertIn("CMDHELP_LAST_CMD=tar -xzf secret-pass.tgz", text)
         self.assertIn("CMDHELP_LINE=half typed", text)
+        self.assertIn("CMDHELP_HISTORY=", text)                   # this session's history is handed over
+        self.assertIn("tar -xzf secret-pass.tgz", text.split("CMDHELP_HISTORY=", 1)[1])
         argv = [l for l in text.splitlines() if l.startswith("ARGV:")][0]
         self.assertNotIn("secret-pass", argv)        # last command NOT on argv
         self.assertNotIn("half typed", argv)

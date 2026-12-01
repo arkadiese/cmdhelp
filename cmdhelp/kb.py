@@ -127,11 +127,14 @@ class KB(object):
 
     # ---------- ranking ----------
     def _load_history(self):
-        files = [os.path.expanduser(p) for p in ("~/.bash_history", "~/.zsh_history", "~/.local/share/fish/fish_history")]
+        """Read shell history: command counts (ranking) and whole lines (history suggestions).
+        Local files only, read-only, nothing is stored. Most recent lines end up LAST."""
+        self.history_lines = []
+        files = [os.path.expanduser(p) for p in ("~/.local/share/fish/fish_history", "~/.zsh_history", "~/.bash_history")]
         hf = os.environ.get("HISTFILE")
-        if hf:
+        if hf and hf not in files:
             files.append(hf)
-        for f in set(files):
+        for f in files:
             try:
                 with open(f, "rb") as fh:
                     data = fh.read()[-2000000:].decode("utf-8", "replace")
@@ -142,12 +145,64 @@ class KB(object):
                     line = line.split(";", 1)[1]
                 if line.startswith("- cmd: "):                  # fish
                     line = line[7:]
-                for seg in re.split(r"\|\|?|&&|;", line):
-                    toks = seg.split()
-                    while toks and (toks[0] in PREFIX_CMDS or "=" in toks[0]):
-                        toks = toks[1:]
-                    if toks:
-                        self.history[os.path.basename(toks[0])] += 1
+                elif line.startswith("  when:") or line.startswith("  paths:") or re.match(r"^#\d{9,}$", line):
+                    continue                                    # fish metadata / bash HISTTIMEFORMAT stamps
+                self._add_history_line(line, count=True)
+        # this session's commands: bash only writes the history file on exit, so the widget passes them
+        for line in (os.environ.get("CMDHELP_HISTORY") or "").splitlines():
+            self._add_history_line(line, count=False)
+
+    def _add_history_line(self, line, count):
+        line = line.strip()
+        if not line or len(line) > 1000 or line.endswith("\\"):
+            return
+        self.history_lines.append(line)
+        if not count:
+            return
+        for seg in re.split(r"\|\|?|&&|;", line):
+            toks = seg.split()
+            while toks and (toks[0] in PREFIX_CMDS or "=" in toks[0]):
+                toks = toks[1:]
+            if toks:
+                self.history[os.path.basename(toks[0])] += 1
+
+    def history_matches(self, cmd, typed, limit=6):
+        """Past full command lines for `cmd` that fit what is typed so far.
+
+        typed = the current pipeline segment as typed ("curl -s", "curl host"). A line qualifies when it
+        starts with the typed text, or (failing that) contains every typed word. Ranked: prefix matches
+        first, then most recently used, then most often used. Returns [(line, uses)], de-duplicated."""
+        if not cmd:
+            return []
+        typed_n = " ".join(typed.split())
+        words = typed_n.split()[1:]
+        seen, stats = {}, []
+        for pos, line in enumerate(self.history_lines):
+            norm = " ".join(line.split())
+            if norm in seen:
+                st = stats[seen[norm]]
+                st[1] += 1
+                st[2] = pos
+                continue
+            toks = norm.split()
+            k = 0
+            while k < len(toks) and (toks[k] in PREFIX_CMDS or re.match(r"^[A-Za-z_]\w*=", toks[k])):
+                k += 1
+            if k >= len(toks) or os.path.basename(toks[k]) != cmd or len(toks) == k + 1:
+                continue          # other command, or the bare command name (nothing to reuse)
+            seen[norm] = len(stats)
+            stats.append([norm, 1, pos])
+        out = []
+        for norm, uses, last in stats:
+            rest = " ".join(norm.split()[norm.split().index(cmd) if cmd in norm.split() else 0:])
+            prefix = norm.startswith(typed_n) or rest.startswith(typed_n)
+            if not prefix and not all(w.lower() in norm.lower() for w in words):
+                continue
+            if norm == typed_n:
+                continue
+            out.append((not prefix, -last, -uses, norm, uses))
+        out.sort()
+        return [(o[3], o[4]) for o in out[:limit]]
 
     def score(self, name):
         """Lower is better."""
@@ -275,6 +330,27 @@ class KB(object):
         t.daemon = True
         t.start()
         return t
+
+
+SECRET_PATTERNS = [
+    (re.compile(r"(?i)(authorization:\s*(?:bearer|basic|token)\s+)\S+?(['\"]|\s|$)"), r"\1****\2"),
+    (re.compile(r"(?i)((?:--?)(?:password|passwd|pass|token|secret|api-?key)[= ]\s*)(['\"]?)[^\s'\"]+"), r"\1\2****"),
+    (re.compile(r"(?i)((?:password|passwd|token|secret|api_?key|access_token)=)[^&\s'\"]+"), r"\1****"),
+    (re.compile(r"((?:^|\s)-u\s+['\"]?[^\s:'\"]+:)[^\s'\"]+"), r"\1****"),                  # curl -u user:pass
+    (re.compile(r"(://[^/\s:@]+:)[^@\s/]+(@)"), r"\1****\2"),                                # proto://user:pass@
+    (re.compile(r"(\b(?:mysql|mysqldump|mariadb|mysqladmin)\b.*?\s-p)(?!\s)\S+"), r"\1****"),     # mysql -pSecret
+    (re.compile(r"(\b(?:sqlplus|rman|expdp|impdp|exp|imp|sqlldr|sql)\s+(?:-\S+\s+)*[\w$#]+/)(?!\s)[^@\s]+"), r"\1****"),  # user/pass@db
+    (re.compile(r"(\bsshpass\s+-p\s*)\S+"), r"\1****"),
+    (re.compile(r"(?i)(\b(?:target|catalog|auxiliary|connect|userid=)\s*[\w$#]+/)(?!\s)[^@\s]+"), r"\1****"),  # rman/exp
+    (re.compile(r"((?:^|\s)[\w$#]+/)(?!\s|\*\*\*\*)[^@\s/]+(@[\w.:/-]+)"), r"\1****\2"),  # any user/pass@tns
+]
+
+
+def mask_secrets(line):
+    """For DISPLAY only: hide obvious passwords/tokens in a history line ('/ as sysdba' stays readable)."""
+    for rx, rep in SECRET_PATTERNS:
+        line = rx.sub(rep, line)
+    return line
 
 
 def merge_man_flags(base, man, subs=None):

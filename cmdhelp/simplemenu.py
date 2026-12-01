@@ -15,6 +15,7 @@ except ImportError:          # not a POSIX tty
 
 from .context import suggestions, fill, render_context, _strip_prefixes
 from .explain import tokenize, split_segments, render_text, unsupported_long_opts
+from .kb import mask_secrets
 
 C = {"b": "\033[1m", "dim": "\033[2m", "num": "\033[1;36m", "cmd": "\033[1;33m", "bad": "\033[31m", "r": "\033[0m"}
 
@@ -28,13 +29,15 @@ def matching_combos(kb, line, ctx, limit=12):
     if not seg:
         return []
     cmd = os.path.basename(seg[0])
+    hist = [(l, "[history] used %dx" % n if n > 1 else "[history]")
+            for l, n in kb.history_matches(cmd, " ".join(segs[-1]), limit=5)]
     words = [w.lower() for w in seg[1:] if not w.startswith("-")]
     e = kb.get(cmd, man="sync")
     if not e and len(seg) > 1 and kb.has(cmd + "-" + seg[1]):
         e = kb.get(cmd + "-" + seg[1], man="sync")
         words = words[1:]
     if not e:
-        return []
+        return hist[:limit]
     good, late = [], []
     for c in e.get("combos", []):
         hay = (c["cmd"] + " " + c["normal"] + " " + " ".join(c.get("tags", []))).lower()
@@ -47,7 +50,7 @@ def matching_combos(kb, line, ctx, limit=12):
             late.append((filled, "[not in your %s: %s] %s" % (cmd, " ".join(bad), why)))
         else:
             good.append((filled, why))
-    return (good + late)[:limit]
+    return (hist + good + late)[:limit]
 
 
 def _open_tty():
@@ -89,8 +92,9 @@ def run_simple(kb, mode="normal", initial="", result_file=None, ctx=None):
         while True:
             out = [""]
             if line:
-                out.append("%s$ %s%s" % (c["b"], line, c["r"]))
-                out.append(render_text(kb, line, mode, color, man="sync"))
+                shown = mask_secrets(line)
+                out.append("%s$ %s%s" % (c["b"], shown, c["r"]))
+                out.append(render_text(kb, shown, mode, color, man="sync"))
                 items = matching_combos(kb, line, ctx)
                 title = "Use cases"
             else:
@@ -102,7 +106,7 @@ def run_simple(kb, mode="normal", initial="", result_file=None, ctx=None):
                 out.append("%s%s:%s" % (c["b"], title, c["r"]))
                 for i, (cmd, why) in enumerate(items, 1):
                     tone = c["bad"] if why.startswith("[not in your") else c["cmd"]
-                    out.append("  %s%2d)%s %s%s%s  %s# %s%s" % (c["num"], i, c["r"], tone, cmd, c["r"], c["dim"], why, c["r"]))
+                    out.append("  %s%2d)%s %s%s%s  %s# %s%s" % (c["num"], i, c["r"], tone, mask_secrets(cmd), c["r"], c["dim"], why, c["r"]))
             out.append("")
             hint = "number = put it on your prompt, Enter = %s, words = filter/explain, q = quit" % (
                 "keep this line" if line else "quit")

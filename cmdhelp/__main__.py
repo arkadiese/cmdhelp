@@ -21,6 +21,7 @@ MODE_ALIASES = {"min": "min", "minimal": "min", "m": "min", "1": "min",
 #   CMDHELP_LAST_CMD     last history entry        (fc -ln -1)
 #   CMDHELP_LAST_STATUS  its exit status           ($?)
 #   CMDHELP_LINE         what is typed right now
+#   CMDHELP_HISTORY      this session's last 300 commands (bash writes ~/.bash_history only on exit)
 # Command OUTPUT is never captured.
 SHELL_INIT = {
     "bash": r"""# cmdhelp bash integration: Ctrl+Space, Alt+h (Esc h) or Ctrl+X h opens the helper with the current line
@@ -30,7 +31,8 @@ _cmdhelp_widget() {
   local st=$? f last
   last=$(fc -ln -1 2>/dev/null | sed 's/^[[:space:]]*//')
   f=$(mktemp "${TMPDIR:-/tmp}/cmdhelp.XXXXXX") || return
-  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$READLINE_LINE"
+  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$READLINE_LINE" \
+           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null | sed 's/^[[:space:]]*//')"
     _cmdhelp_run --result-file "$f" </dev/tty >/dev/tty 2>&1 )
   if [ -s "$f" ]; then READLINE_LINE=$(cat "$f"); READLINE_POINT=${#READLINE_LINE}; fi
   rm -f "$f"
@@ -68,7 +70,8 @@ _cmdhelp_widget() {
   local st=$? f last
   last=$(fc -ln -1 2>/dev/null)
   f=$(mktemp "${TMPDIR:-/tmp}/cmdhelp.XXXXXX") || return
-  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$BUFFER"
+  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$BUFFER" \
+           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null)"
     _cmdhelp_run --result-file "$f" </dev/tty >/dev/tty 2>&1 )
   if [[ -s $f ]]; then BUFFER=$(<"$f"); CURSOR=${#BUFFER}; fi
   rm -f "$f"

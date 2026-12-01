@@ -7,7 +7,8 @@ _cmdhelp_widget() {
   local st=$? f last
   last=$(fc -ln -1 2>/dev/null)
   f=$(mktemp "${TMPDIR:-/tmp}/cmdhelp.XXXXXX") || return
-  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$BUFFER"
+  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$BUFFER" \
+           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null)"
     _cmdhelp_run --result-file "$f" </dev/tty >/dev/tty 2>&1 )
   if [[ -s $f ]]; then BUFFER=$(<"$f"); CURSOR=${#BUFFER}; fi
   rm -f "$f"

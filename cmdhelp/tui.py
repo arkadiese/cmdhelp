@@ -20,6 +20,7 @@ from .kb import MODES, PREFIX_CMDS
 from .explain import tokenize, split_segments, render_text, render_command, explain, unsupported_long_opts, \
     resolve_sub, man_sub_flags
 from .context import Context, suggestions as ctx_suggestions, fill as ctx_fill, render_context
+from .kb import mask_secrets
 
 MODE_LABEL = {"min": "MINIMAL", "normal": "NORMAL", "verbose": "VERBOSE"}
 
@@ -97,6 +98,13 @@ class HelperCompleter(Completer):
 
         # never block typing on man(1): use what is cached, refresh in the background
         self.kb.enrich_async(cmd, self.state.on_kb_change)
+
+        # ---- your own past lines for this command (works for unknown commands/scripts too) ----
+        for line, uses in self.kb.history_matches(os.path.basename(cmd), seg_text, limit=3 if cur.startswith("-") else 6):
+            yield Completion(line, start_position=-len(seg_text), display=mask_secrets(line),
+                             display_meta=self._meta("[history] used %dx" % uses if uses > 1 else "[history]"),
+                             style="class:hist")
+
         entry = self.kb.get(cmd, man="cached")
         sub_entry_name = None
         positional = [w for w in done[cmd_i + 1:] if not w.startswith("-")]
@@ -243,6 +251,7 @@ HELP = """<b>cmdhelp</b>  interactive shell command helper
   Open on an empty line: suggestions from your last command, its exit code and this folder
      ([fix] after a failure, [next] after success, [here] for files in this directory).
      Use cases marked * have real file names from this folder filled in.
+  After a command name, your own past lines for it come first ([history]); passwords are masked on screen.
   Type a command name: ranked suggestions (your shell history first, then the top-500 list).
   Type a word that is not a command (e.g. <i>compress</i>, <i>firewall</i>): matching commands.
   After the command:
@@ -293,7 +302,8 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
                     kb.enrich_async(c, state.on_kb_change)
             head = ("\033[2mpreview of highlighted suggestion:\033[0m\n" if preview else "")
             head += summary_line(kb, line)
-            txt = head + "\033[1m$ " + line + "\033[0m\n\n" + render_text(kb, line, state.mode, man="cached")
+            shown = mask_secrets(line)        # explain the masked text: same meaning, no password on screen twice
+            txt = head + "\033[1m$ " + shown + "\033[0m\n\n" + render_text(kb, shown, state.mode, man="cached")
         lines = txt.split("\n")
         state.scroll = max(0, min(state.scroll, len(lines) - 1))
         return ANSI("\n".join(lines[state.scroll:]))
@@ -334,7 +344,7 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
         cs = buf.complete_state
         if cs and cs.current_completion:
             c = cs.current_completion
-            is_combo = "combo" in (c.style or "") or "ctx" in (c.style or "")
+            is_combo = any(x in (c.style or "") for x in ("combo", "ctx", "hist"))   # whole lines -> prompt
             buf.apply_completion(c)
             if is_combo:   # a whole ready-made line: hand it to the shell prompt
                 event.app.exit(result=buf.text.strip())
@@ -373,7 +383,7 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
         "completion-menu.completion.current": "bg:#005f87 #ffffff bold",
         "completion-menu.meta.completion": "bg:#1c1c1c #8a8a8a",
         "completion-menu.meta.completion.current": "bg:#005f87 #ffffff",
-        "combo": "#87d7ff", "sub": "#d7af5f", "used": "#6c6c6c", "ctx": "#afd787", "toonew": "#d75f5f",
+        "combo": "#87d7ff", "sub": "#d7af5f", "used": "#6c6c6c", "ctx": "#afd787", "toonew": "#d75f5f", "hist": "#d7afff",
     })
 
     io_kwargs = {}

@@ -6,7 +6,8 @@ _cmdhelp_widget() {
   local st=$? f last
   last=$(fc -ln -1 2>/dev/null | sed 's/^[[:space:]]*//')
   f=$(mktemp "${TMPDIR:-/tmp}/cmdhelp.XXXXXX") || return
-  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$READLINE_LINE"
+  ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$READLINE_LINE" \
+           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null | sed 's/^[[:space:]]*//')"
     _cmdhelp_run --result-file "$f" </dev/tty >/dev/tty 2>&1 )
   if [ -s "$f" ]; then READLINE_LINE=$(cat "$f"); READLINE_POINT=${#READLINE_LINE}; fi
   rm -f "$f"

@@ -1,4 +1,4 @@
-%{!?pkg_version: %global pkg_version 0.4.1}
+%{!?pkg_version: %global pkg_version 0.5.0}
 # Install on EL7 (rpm 4.11) and newer: Fedora's default zstd payload is unreadable for rpm < 4.14,
 # so force gzip and SHA-256 file digests no matter which distro builds the package.
 %global _binary_payload w9.gzdio
@@ -68,6 +68,11 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
+* Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.5.0-1
+- Your own past command lines are suggested first for the command you're typing (history files
+  plus this session's commands, which bash only writes on exit), ranked by recency and use
+- Passwords/tokens in history lines are masked on screen (inserted text stays exact)
+
 * Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.4.1-1
 - bash 4.0-4.2 (EL6/EL7): keys are Ctrl+Space and Ctrl+] (bind -x can't run from multi-key
   sequences there: "cannot find keymap for command"); 4.3+ unchanged
