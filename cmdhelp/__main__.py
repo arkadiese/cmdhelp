@@ -34,9 +34,13 @@ _cmdhelp_widget() {
   if [ -s "$f" ]; then READLINE_LINE=$(cat "$f"); READLINE_POINT=${#READLINE_LINE}; fi
   rm -f "$f"
 }
-bind -x '"\C-@": _cmdhelp_widget'
-bind -x '"\eh": _cmdhelp_widget'
-bind -x '"\C-xh": _cmdhelp_widget'
+# keys run the widget, then readline's redraw-current-line, so the prompt (with the picked line)
+# is redrawn even after the plain menu printed to the terminal
+bind -x '"\C-x%w": _cmdhelp_widget'
+bind '"\C-x%r": redraw-current-line'
+bind '"\C-@": "\C-x%w\C-x%r"'
+bind '"\eh": "\C-x%w\C-x%r"'
+bind '"\C-xh": "\C-x%w\C-x%r"'
 # ?? <line> explains a line; ?? alone explains the previous command, its exit status and what to try next
 cmdexplain() {
   local st=$?
@@ -84,6 +88,8 @@ STATIC_RUN = '_cmdhelp_run() { /usr/bin/cmdhelp "$@"; }\n'
 
 
 def _import_pt():
+    if sys.version_info < (3, 6) or os.environ.get("CMDHELP_SIMPLE"):
+        return False                     # bundled prompt_toolkit 3 needs 3.6+ (EL6 has 3.4): use the plain menu
     try:
         import prompt_toolkit  # noqa
         v = tuple(int(x) for x in prompt_toolkit.__version__.split(".")[:2])
@@ -195,14 +201,16 @@ def main(argv=None):
         print(render_context(ctx, kb, color))
         return 0
 
-    if not _import_pt():
-        sys.stderr.write("prompt_toolkit unavailable; falling back to explain mode. Use: cmdhelp -e '<command>'\n")
-        return 1
-    from .tui import run_tui
     if a.initial is not None:
         initial = a.initial
     else:
         initial = line or os.environ.get("CMDHELP_LINE", "")
+    if not _import_pt():
+        from .simplemenu import run_simple
+        ctx.man = "sync"
+        r = run_simple(kb, mode, initial, a.result_file, ctx)
+        return 0 if r else 1
+    from .tui import run_tui
     r = run_tui(kb, mode, initial, a.result_file, ctx)
     return 0 if r else 1
 

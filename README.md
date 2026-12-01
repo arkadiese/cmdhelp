@@ -18,7 +18,13 @@ sudo dnf install https://github.com/arkadiese/cmdhelp/releases/download/v0.2.0/c
 ```
 
 On EL7 (CentOS 7, RHEL 7, OL7), use `yum install cmdhelp`. Python 3.6 comes along from the base repo, and the package is
-built to be readable by rpm 4.11. EL6 / OL6 ship no Python 3, so the RPM won't install there.
+built to be readable by rpm 4.11.
+
+On EL6 (CentOS 6, RHEL 6, OL6), enable EPEL first. yum then installs EPEL's `python34` along with cmdhelp. `??`,
+`cmdhelp -e`, `cmdhelp -s` and `--context` work in full. The keybinding opens a **plain numbered menu** instead
+of the live one, because the bundled prompt_toolkit needs Python 3.6. It has the same suggestions: type a number
+to put it on your prompt, type words to filter, or press Enter to keep your line.
+You can force the plain menu anywhere with `CMDHELP_SIMPLE=1`, for example in a terminal where the live menu misbehaves.
 
 The package installs `/usr/bin/cmdhelp` and changes nobody's shell until they opt in:
 
@@ -139,8 +145,8 @@ the CLI, shell snippet syntax, and the opt-in gating of the profile.d hook. They
 safe filling of file names, a guard that fails if the context code ever opens a file, and real bash/zsh sessions
 on a terminal that confirm the widget passes exit code and last command via the environment, not argv.
 CI (`.github/workflows/tests.yml`) runs them on every push to `main`, on CentOS 7 (Python 3.6, bash 4.2), Rocky 8, Rocky 9,
-Fedora and Python 3.12. It also builds the RPM on Fedora and installs that exact file with yum/dnf on CentOS 7, Rocky 8,
-Rocky 9 and Fedora.
+Fedora and Python 3.12. It also builds the RPM on Fedora and installs that exact file with yum/dnf on CentOS 6 (EPEL
+python34), CentOS 7, Rocky 8, Rocky 9 and Fedora, then drives the plain menu on each.
 
 ### Supported shell syntax
 

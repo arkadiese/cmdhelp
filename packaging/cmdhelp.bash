@@ -10,9 +10,13 @@ _cmdhelp_widget() {
   if [ -s "$f" ]; then READLINE_LINE=$(cat "$f"); READLINE_POINT=${#READLINE_LINE}; fi
   rm -f "$f"
 }
-bind -x '"\C-@": _cmdhelp_widget'
-bind -x '"\eh": _cmdhelp_widget'
-bind -x '"\C-xh": _cmdhelp_widget'
+# keys run the widget, then readline's redraw-current-line, so the prompt (with the picked line)
+# is redrawn even after the plain menu printed to the terminal
+bind -x '"\C-x%w": _cmdhelp_widget'
+bind '"\C-x%r": redraw-current-line'
+bind '"\C-@": "\C-x%w\C-x%r"'
+bind '"\eh": "\C-x%w\C-x%r"'
+bind '"\C-xh": "\C-x%w\C-x%r"'
 # ?? <line> explains a line; ?? alone explains the previous command, its exit status and what to try next
 cmdexplain() {
   local st=$?

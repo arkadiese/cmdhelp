@@ -1,10 +1,14 @@
-%{!?pkg_version: %global pkg_version 0.3.2}
+%{!?pkg_version: %global pkg_version 0.3.3}
 # Install on EL7 (rpm 4.11) and newer: Fedora's default zstd payload is unreadable for rpm < 4.14,
 # so force gzip and SHA-256 file digests no matter which distro builds the package.
 %global _binary_payload w9.gzdio
 %global _source_payload w9.gzdio
 %global _binary_filedigest_algorithm 8
 %global _source_filedigest_algorithm 8
+# EL6 has /bin/sh but no /usr/bin/sh (no UsrMove). Fedora rewrites #!/bin/sh to #!/usr/bin/sh and then
+# auto-requires /usr/bin/sh, which nothing on EL6 provides. Keep the shebang and require /bin/sh.
+%global __brp_mangle_shebangs %{nil}
+%global __requires_exclude ^/usr/bin/sh$
 
 Name:           cmdhelp
 Version:        %{pkg_version}
@@ -19,6 +23,7 @@ Source3:        cmdhelp.zsh
 BuildArch:      noarch
 
 Requires:       /usr/bin/python3
+Requires:       /bin/sh
 Provides:       bundled(python3-prompt-toolkit) = 3.0.36
 Provides:       bundled(python3-wcwidth) = 0.2.13
 
@@ -58,6 +63,10 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
+* Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.3-1
+- Installs on EL6: require /bin/sh instead of /usr/bin/sh; runs on EPEL's python34
+- Plain-terminal numbered menu when prompt_toolkit can't run (Python < 3.6)
+
 * Mon Nov 30 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.3.2-1
 - Release pipeline signs RPMs and repository metadata with GPG (RSA, signed on EL8 rpm for EL7+ compatibility)
 - Repo file switches to gpgcheck=1 and repo_gpgcheck=1 once the signing key is configured

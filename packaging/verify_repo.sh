@@ -9,7 +9,25 @@
 set -eu
 SITE=$1
 
-if [ -f /etc/centos-release ] && grep -q "release 7" /etc/centos-release; then
+if [ -f /etc/centos-release ] && grep -q "release 6" /etc/centos-release; then
+  # EL6: base from the CentOS vault, python34 from the EPEL6 archive (EPEL6 never had anything newer)
+  rm -f /etc/yum.repos.d/*.repo
+  cat > /etc/yum.repos.d/el6-archive.repo <<'EOF6'
+[base]
+name=CentOS 6.10 base (vault)
+baseurl=http://vault.centos.org/6.10/os/$basearch/
+gpgcheck=0
+[updates]
+name=CentOS 6.10 updates (vault)
+baseurl=http://vault.centos.org/6.10/updates/$basearch/
+gpgcheck=0
+[epel]
+name=EPEL 6 (archive)
+baseurl=http://archives.fedoraproject.org/pub/archive/epel/6/$basearch/
+gpgcheck=0
+EOF6
+  PM=yum
+elif [ -f /etc/centos-release ] && grep -q "release 7" /etc/centos-release; then
   sed -i -e "s/^mirrorlist/#mirrorlist/" -e "s|^#baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|" \
     /etc/yum.repos.d/CentOS-*.repo
   PM=yum
@@ -38,6 +56,11 @@ $PM -q -y install cmdhelp
 rpm -q cmdhelp
 cmdhelp -V
 cmdhelp -e "rsync -avh --delete src/ dst/" --no-color | head -3
+python3 -V
+# keybinding fallback path (plain menu), driven without a terminal: pick suggestion 1 after a failed tar
+picked=$(printf '1\n' | CMDHELP_SIMPLE=1 CMDHELP_LAST_CMD="tar -xzf x.tgz" CMDHELP_LAST_STATUS=2 cmdhelp 2>/dev/null | tail -1)
+echo "plain menu picked: $picked"
+[ "$picked" = "file x.tgz" ] || { echo "plain menu failed"; exit 1; }
 
 if [ "$SIGNED" = 1 ]; then
   echo "--- signature on the installed package:"

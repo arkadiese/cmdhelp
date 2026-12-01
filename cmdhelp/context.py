@@ -13,6 +13,7 @@ import difflib
 import os
 import re
 import shutil
+import stat
 
 from .explain import tokenize, split_segments, unsupported_long_opts
 from .kb import PREFIX_CMDS
@@ -169,23 +170,17 @@ class Context(object):
         if self._files is None:
             out = []
             try:
-                it = os.scandir(self.cwd)
+                names = os.listdir(self.cwd)        # names only; works on Python 3.4 (EL6 / EPEL python34)
             except OSError:
-                it = []
-            try:
-                for n, e in enumerate(it):
-                    if n >= MAX_ENTRIES:
-                        break
-                    if e.name.startswith("."):
-                        continue
-                    try:
-                        st = e.stat(follow_symlinks=False)
-                        out.append((e.name, e.is_dir(follow_symlinks=False), st.st_mtime, st.st_size))
-                    except OSError:
-                        continue
-            finally:
-                if hasattr(it, "close"):
-                    it.close()
+                names = []
+            for name in names[:MAX_ENTRIES]:
+                if name.startswith("."):
+                    continue
+                try:
+                    st = os.lstat(os.path.join(self.cwd, name))
+                except OSError:
+                    continue
+                out.append((name, stat.S_ISDIR(st.st_mode), st.st_mtime, st.st_size))
             out.sort(key=lambda f: -f[2])        # newest first
             self._files = out
         return self._files

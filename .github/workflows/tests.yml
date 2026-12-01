@@ -76,28 +76,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["centos:7", "rockylinux:8", "rockylinux:9", "fedora:latest"]
+        image: ["centos:6", "centos:7", "rockylinux:8", "rockylinux:9", "fedora:latest"]
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: rpm
-      - name: Install with the native package manager and smoke test
+          path: dist
+      - name: Unsigned repo, install like a user, smoke + plain-menu test
         run: |
-          docker run --rm -v "$PWD:/w" ${{ matrix.image }} bash -c '
-            set -e
-            if [ -f /etc/centos-release ] && grep -q " 7" /etc/centos-release; then
-              sed -i -e "s/^mirrorlist/#mirrorlist/" -e "s|^#baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|" /etc/yum.repos.d/CentOS-*.repo
-              PM=yum
-            else
-              PM=dnf
-            fi
-            $PM -q -y install /w/*.rpm
-            rpm -q cmdhelp
-            cmdhelp -V
-            cmdhelp -e "tar -xzvf a.tgz -C /tmp" --no-color | head -3
-            CMDHELP_LAST_CMD="systemctl restart nginx" CMDHELP_LAST_STATUS=1 cmdhelp -e --context --no-color | grep -q journalctl
-            bash -n /usr/share/cmdhelp/cmdhelp.bash
-            test -f /etc/profile.d/cmdhelp.sh'
+          docker run --rm -v "$PWD:/w" fedora:latest sh -c 'dnf -y -q install createrepo_c >/dev/null && mkdir -p /w/site/rpm && cp /w/dist/*.rpm /w/site/rpm/ && createrepo_c --general-compress-type=gz /w/site/rpm >/dev/null'
+          docker run --rm -v "$PWD:/w" ${{ matrix.image }} sh /w/packaging/verify_repo.sh /w/site
 
   # Signing chain on every push, with a THROWAWAY key generated here (never the real release key):
   # sign on Rocky 8, then install with gpgcheck=1 + repo_gpgcheck=1 on four distros, tamper test.
@@ -134,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["centos:7", "rockylinux:8", "rockylinux:9", "fedora:latest"]
+        image: ["centos:6", "centos:7", "rockylinux:8", "rockylinux:9", "fedora:latest"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
