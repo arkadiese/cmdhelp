@@ -4,10 +4,16 @@
 #     cmdhelp --enable          (creates ~/.config/cmdhelp/enabled)
 # or by exporting CMDHELP_ENABLE=1. An admin can enable it for every user with:
 #     touch /etc/cmdhelp/enable-all
-# CMDHELP_DISABLE=1 always wins.
+# CMDHELP_DISABLE=1 always wins (for setv too).
+# setv (read-based variables with a prompt line) is a separate opt-in: cmdhelp --enable setv
 if [ -z "${CMDHELP_DISABLE:-}" ] && [ -t 0 ]; then
   case $- in
     *i*)
+      # setv: its own opt-in (it runs before EVERY prompt): cmdhelp --enable setv, or /etc/cmdhelp/setv-all
+      if [ -n "${BASH_VERSION:-}" ] && { [ -n "${CMDHELP_SETV_ENABLE:-}" ] \
+           || [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/cmdhelp/setv" ] || [ -e /etc/cmdhelp/setv-all ]; }; then
+        . /usr/share/cmdhelp/setv.bash
+      fi
       if [ -n "${CMDHELP_ENABLE:-}" ] \
          || [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/cmdhelp/enabled" ] \
          || [ -e /etc/cmdhelp/enable-all ]; then

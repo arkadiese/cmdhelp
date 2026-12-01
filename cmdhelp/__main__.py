@@ -22,6 +22,7 @@ MODE_ALIASES = {"min": "min", "minimal": "min", "m": "min", "1": "min",
 #   CMDHELP_LAST_STATUS  its exit status           ($?)
 #   CMDHELP_LINE         what is typed right now
 #   CMDHELP_HISTORY      this session's last 300 commands (bash writes ~/.bash_history only on exit)
+#   CMDHELP_SETV         names and kinds of setv variables ("DBPASS:s DBUSER:p"), never their values
 # Command OUTPUT is never captured.
 SHELL_INIT = {
     "bash": r"""# cmdhelp bash integration: Ctrl+Space, Alt+h (Esc h) or Ctrl+X h opens the helper with the current line
@@ -31,8 +32,13 @@ _cmdhelp_widget() {
   local st=$? f last
   last=$(fc -ln -1 2>/dev/null | sed 's/^[[:space:]]*//')
   f=$(mktemp "${TMPDIR:-/tmp}/cmdhelp.XXXXXX") || return
+  local sv="-" n                                   # "-" = setv not loaded
+  if declare -p _SETV_KIND >/dev/null 2>&1; then
+    sv=""
+    for n in "${!_SETV_KIND[@]}"; do sv+="$n:${_SETV_KIND[$n]} "; done   # names + kind only, never values
+  fi
   ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$READLINE_LINE" \
-           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null | sed 's/^[[:space:]]*//')"
+           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null | sed 's/^[[:space:]]*//')" CMDHELP_SHELL=bash CMDHELP_SETV="$sv"
     _cmdhelp_run --result-file "$f" </dev/tty >/dev/tty 2>&1 )
   if [ -s "$f" ]; then READLINE_LINE=$(cat "$f"); READLINE_POINT=${#READLINE_LINE}; fi
   rm -f "$f"
@@ -54,7 +60,13 @@ fi
 cmdexplain() {
   local st=$?
   if [ $# -eq 0 ]; then
-    ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$(fc -ln -2 -2 | sed 's/^[[:space:]]*//')"
+    local sv="-" n
+    if declare -p _SETV_KIND >/dev/null 2>&1; then
+      sv=""
+      for n in "${!_SETV_KIND[@]}"; do sv+="$n:${_SETV_KIND[$n]} "; done
+    fi
+    ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$(fc -ln -2 -2 | sed 's/^[[:space:]]*//')" \
+             CMDHELP_SHELL=bash CMDHELP_ORIGIN=explain CMDHELP_SETV="$sv"
       _cmdhelp_run -e --context )
   else
     _cmdhelp_run -e "$*"
@@ -71,7 +83,7 @@ _cmdhelp_widget() {
   last=$(fc -ln -1 2>/dev/null)
   f=$(mktemp "${TMPDIR:-/tmp}/cmdhelp.XXXXXX") || return
   ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$BUFFER" \
-           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null)"
+           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null)" CMDHELP_SHELL=zsh
     _cmdhelp_run --result-file "$f" </dev/tty >/dev/tty 2>&1 )
   if [[ -s $f ]]; then BUFFER=$(<"$f"); CURSOR=${#BUFFER}; fi
   rm -f "$f"
@@ -85,7 +97,7 @@ bindkey '^Xh' _cmdhelp_widget
 cmdexplain() {
   local st=$?
   if [[ $# -eq 0 ]]; then
-    ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$(fc -ln -1)"
+    ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$(fc -ln -1)" CMDHELP_SHELL=zsh CMDHELP_ORIGIN=explain
       _cmdhelp_run -e --context )
   else
     _cmdhelp_run -e "$*"
@@ -118,27 +130,38 @@ def _import_pt():
         return False
 
 
-def _enable_marker():
-    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "cmdhelp", "enabled")
+def _enable_marker(feature="keys"):
+    name = "enabled" if feature == "keys" else feature
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "cmdhelp", name)
 
 
-def _toggle(on):
-    m = _enable_marker()
+def _toggle(on, feature="keys"):
+    m = _enable_marker(feature)
+    who = os.environ.get("USER", "you")
     if on:
         d = os.path.dirname(m)
         if not os.path.isdir(d):
             os.makedirs(d, 0o700)
         open(m, "a").close()
-        print("cmdhelp enabled for %s. Open a new shell (bash), or run:" % os.environ.get("USER", "you"))
-        print("  bash: source /etc/profile.d/cmdhelp.sh")
-        print("  zsh:  add 'source /usr/share/cmdhelp/cmdhelp.zsh' to ~/.zshrc")
-        print("Keys: Ctrl+Space, Alt+h (or Esc then h), Ctrl+X then h.  ?? = explain last command.")
+        if feature == "setv":
+            print("setv enabled for %s (bash). Open a new shell, or run:  source /usr/share/cmdhelp/setv.bash" % who)
+            print("  setv NAME        read a value and export it")
+            print("  setv -sl DBPASS  secret: hidden input, not exported, masked on the prompt line")
+            print("  vars / unsetv NAME")
+        else:
+            print("cmdhelp enabled for %s. Open a new shell (bash), or run:" % who)
+            print("  bash: source /etc/profile.d/cmdhelp.sh")
+            print("  zsh:  add 'source /usr/share/cmdhelp/cmdhelp.zsh' to ~/.zshrc")
+            print("Keys: Ctrl+Space, Alt+h (or Esc then h), Ctrl+X then h (bash 4.1/4.2: Ctrl+Space, Ctrl+]).  ?? = explain last command.")
     else:
         try:
             os.unlink(m)
         except OSError:
             pass
-        print("cmdhelp disabled for new shells. Remove any 'source .../cmdhelp.zsh' line from ~/.zshrc too.")
+        if feature == "setv":
+            print("setv disabled for new shells.")
+        else:
+            print("cmdhelp disabled for new shells. Remove any 'source .../cmdhelp.zsh' line from ~/.zshrc too.")
     return 0
 
 
@@ -149,12 +172,14 @@ def main(argv=None):
                    help="minimal | normal | verbose (env CMDHELP_MODE)")
     p.add_argument("-e", "--explain", action="store_true", help="explain the given command line and exit")
     p.add_argument("-s", "--sheet", metavar="CMD", help="print a cheat sheet for CMD and exit")
-    p.add_argument("--init", choices=["bash", "zsh"], help="print shell integration code")
-    p.add_argument("--init-static", choices=["bash", "zsh"], help=argparse.SUPPRESS)   # RPM: /usr/share/cmdhelp/*
+    p.add_argument("--init", choices=["bash", "zsh", "setv"], help="print shell integration code (setv: the setv functions)")
+    p.add_argument("--init-static", choices=["bash", "zsh", "setv"], help=argparse.SUPPRESS)   # RPM: /usr/share/cmdhelp/*
     p.add_argument("-c", "--context", action="store_true",
                    help="show suggestions from the last command, its exit status and the current folder")
-    p.add_argument("--enable", action="store_true", help="turn on the keybindings for your user (RPM install)")
-    p.add_argument("--disable", action="store_true", help="turn off the keybindings for your user")
+    p.add_argument("--enable", nargs="?", const="keys", choices=["keys", "setv"],
+                   help="turn on for your user (RPM install): keys (default) or setv")
+    p.add_argument("--disable", nargs="?", const="keys", choices=["keys", "setv"],
+                   help="turn off for your user: keys (default) or setv")
     p.add_argument("--initial", default=None, help=argparse.SUPPRESS)
     p.add_argument("--result-file", default=None, help=argparse.SUPPRESS)
     p.add_argument("--no-color", action="store_true")
@@ -168,8 +193,12 @@ def main(argv=None):
     color = not a.no_color and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
     if a.enable or a.disable:
-        return _toggle(a.enable)
+        return _toggle(bool(a.enable), a.enable or a.disable)
 
+    if a.init == "setv" or a.init_static == "setv":
+        import pkgutil
+        sys.stdout.write(pkgutil.get_data("cmdhelp", "data/setv.bash").decode("utf-8"))
+        return 0
     if a.init_static:
         sys.stdout.write(STATIC_RUN + SHELL_INIT[a.init_static])
         return 0

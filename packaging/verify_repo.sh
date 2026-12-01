@@ -60,6 +60,8 @@ python3 -V
 head -8 /usr/bin/cmdhelp | grep -q "python3.6" && echo "wrapper picks the newest python3.x"
 # press the real keys in a real interactive bash (catches bash 4.1/4.2 keymap errors)
 python3 "$(dirname "$0")/keytest.py" /usr/share/cmdhelp/cmdhelp.bash
+# setv in a real interactive bash: no echo, masked line, $? kept, history clean, TTL (bash 4.1 on EL6)
+python3 "$(dirname "$0")/setvtest.py" /usr/share/cmdhelp/setv.bash
 # keybinding fallback path (plain menu), driven without a terminal: pick suggestion 1 after a failed tar
 picked=$(printf '1\n' | CMDHELP_SIMPLE=1 CMDHELP_LAST_CMD="tar -xzf x.tgz" CMDHELP_LAST_STATUS=2 cmdhelp 2>/dev/null | tail -1)
 echo "plain menu picked: $picked"

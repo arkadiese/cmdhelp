@@ -16,7 +16,7 @@ import shutil
 import stat
 
 from .explain import tokenize, split_segments, unsupported_long_opts
-from .kb import PREFIX_CMDS
+from .kb import PREFIX_CMDS, mask_secrets, setv_vars
 
 ARCHIVE_RE = re.compile(r"\.(tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tbz2?|tar\.zst|tar)$", re.I)
 EXT_FAMILIES = [
@@ -637,6 +637,67 @@ def _folder_rules(c):
     return out
 
 
+DB_CMDS = {"mysql", "mysqldump", "mariadb", "mysqladmin", "sqlplus", "rman", "exp", "imp", "expdp", "impdp",
+           "psql", "pg_dump", "sqlldr", "sql", "dgmgrl"}
+
+
+def _requote_for_var(line):
+    """'...****...' inside SINGLE quotes would keep $VAR literal: switch those quotes to double quotes when
+    that's safe (no $, `, \\ or \" inside). Returns the line, or None if it can't be done safely."""
+    out, i = [], 0
+    while i < len(line):
+        if line[i] == "'":
+            j = line.find("'", i + 1)
+            if j < 0:
+                return None
+            inner = line[i + 1:j]
+            if "****" in inner:
+                if re.search(r'[$`\\"]', inner):
+                    return None
+                out.append('"' + inner + '"')
+            else:
+                out.append(line[i:j + 1])
+            i = j + 1
+            continue
+        out.append(line[i])
+        i += 1
+    return "".join(out)
+
+
+def _secret_rules(c):
+    """The last command put a password/token into shell history: remove the entry, then do it the safe way.
+    Applies whatever the exit status was."""
+    if not c.last_cmd or mask_secrets(c.last_cmd) == c.last_cmd:
+        return []
+    out = []
+    shell = os.environ.get("CMDHELP_SHELL", "")
+    if shell == "bash":
+        back = 2 if os.environ.get("CMDHELP_ORIGIN") == "explain" else 1   # `??` itself is the newest entry
+        out.append(("history -d $((HISTCMD-%d))" % back,
+                    "that line put a password into your history: delete the entry "
+                    "(if it's already written to ~/.bash_history, remove it there too)"))
+    words = set(os.path.basename(t) for t in tokenize(c.last_cmd))
+    var = "DBPASS" if words & DB_CMDS else "SECRET"
+    sv = setv_vars()
+    if sv is not None:
+        out.append(("setv -sl %s" % var, "type the password once at a hidden prompt: never on a command line, never in history"))
+    else:
+        out.append(("read -rsp 'Password: ' %s; echo" % var,
+                    "type it once at a hidden prompt (or turn on setv: cmdhelp --enable setv)"))
+    masked = mask_secrets(c.last_cmd)            # the WHOLE line: the secret may sit in any pipeline part
+    my = re.search(r"(?<![\w/.-])(mysql|mysqldump|mysqladmin|mariadb)\b[^|;&]*?\s-p\*\*\*\*", masked)
+    if my:
+        # MYSQL_PWD: read from the environment, so the password isn't in the process list (ps) either
+        line = masked[:my.start()] + 'MYSQL_PWD="${%s}" ' % var + re.sub(r"\s-p\*\*\*\*", "", masked[my.start():], count=1)
+        out.append((line, "then the same command; MYSQL_PWD also keeps it out of `ps`"))
+        return out
+    if "****" in masked:
+        safe = _requote_for_var(masked)
+        if safe:
+            out.append((safe.replace("****", "${%s}" % var), "then the same command, with $%s instead of the password" % var))
+    return out
+
+
 def suggestions(ctx, kb=None, limit=12):
     """Ranked, de-duplicated [{"cmd","why","kind"}]. kind: fix | next | here."""
     out, seen = [], set()
@@ -648,6 +709,7 @@ def suggestions(ctx, kb=None, limit=12):
                 out.append({"cmd": cmd, "why": why, "kind": kind})
 
     if ctx.cmd:
+        push(_secret_rules(ctx), "fix")
         if ctx.failed and ctx.status not in (130,):          # Ctrl+C is not a failure worth fixing
             push(_fail_rules(ctx, kb), "fix")
         elif ctx.status == 0:

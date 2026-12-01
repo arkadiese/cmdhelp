@@ -574,3 +574,17 @@ def _parse_lines(lines):
             continue
         i += 1
     return flags[:300]
+
+
+def setv_vars(env=None):
+    """setv variables known to the shell, from CMDHELP_SETV ("DBPASS:s DBUSER:p"): {name: "s"|"p"}.
+    None when setv isn't loaded. Only names and kinds ever reach cmdhelp, never values."""
+    raw = (os.environ if env is None else env).get("CMDHELP_SETV")
+    if raw is None or raw.strip() == "-":
+        return None
+    out = {}
+    for item in raw.split():
+        name, _, kind = item.partition(":")
+        if re.match(r"^[A-Za-z_]\w*$", name):
+            out[name] = kind or "p"
+    return out

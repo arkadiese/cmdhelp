@@ -98,6 +98,25 @@ environment, the same way as the last command.
 Passwords and tokens are **masked on screen** (`curl -u admin:****`, `Authorization: Bearer ****`, `mysql -p****`,
 `sqlplus scott/****@db`, `https://user:****@host`). Picking the line still inserts the exact text, the same as Ctrl+R.
 
+## setv: variables without passwords in history
+
+`setv` defines shell variables through `read`, so values never appear on the command line or in `~/.bash_history`.
+A line above the prompt shows what's set, with secrets masked:
+
+```
+$ setv DBUSER
+DBUSER: aviv_ro
+$ setv -sl DBPASS
+DBPASS:
+[ DBUSER=aviv_ro DBPASS=•••••• ]
+$ PGPASSWORD=$DBPASS psql -h db1 -U $DBUSER app
+```
+
+It ships with the RPM as its own opt-in, `cmdhelp --enable setv` (bash 4.0+, EL6 included). cmdhelp only gets the
+variable *names*, never their values. That's enough for it to explain `$DBPASS` as a setv secret and, after a command
+that put a password into history, to offer deleting that history entry plus the setv way of running it.
+Design, security model and details: [docs/setv.md](docs/setv.md).
+
 ## Context: it knows what you just did
 
 When you open the helper on an empty line, it starts from three things the shell already knows:

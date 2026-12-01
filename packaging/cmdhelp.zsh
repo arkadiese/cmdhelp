@@ -8,7 +8,7 @@ _cmdhelp_widget() {
   last=$(fc -ln -1 2>/dev/null)
   f=$(mktemp "${TMPDIR:-/tmp}/cmdhelp.XXXXXX") || return
   ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$last" CMDHELP_LINE="$BUFFER" \
-           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null)"
+           CMDHELP_HISTORY="$(fc -ln -300 2>/dev/null)" CMDHELP_SHELL=zsh
     _cmdhelp_run --result-file "$f" </dev/tty >/dev/tty 2>&1 )
   if [[ -s $f ]]; then BUFFER=$(<"$f"); CURSOR=${#BUFFER}; fi
   rm -f "$f"
@@ -22,7 +22,7 @@ bindkey '^Xh' _cmdhelp_widget
 cmdexplain() {
   local st=$?
   if [[ $# -eq 0 ]]; then
-    ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$(fc -ln -1)"
+    ( export CMDHELP_LAST_STATUS="$st" CMDHELP_LAST_CMD="$(fc -ln -1)" CMDHELP_SHELL=zsh CMDHELP_ORIGIN=explain
       _cmdhelp_run -e --context )
   else
     _cmdhelp_run -e "$*"

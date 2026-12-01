@@ -98,6 +98,7 @@ class ProfileGatingTest(unittest.TestCase):
         share = os.path.join(self.tmp, "share")
         os.makedirs(share)
         shutil.copy(os.path.join(PKG, "cmdhelp.bash"), share)
+        shutil.copy(os.path.join(ROOT, "cmdhelp", "data", "setv.bash"), share)
         with open(os.path.join(PKG, "cmdhelp.sh")) as fh:
             hook = fh.read().replace("/usr/share/cmdhelp", share).replace("/etc/cmdhelp", os.path.join(self.tmp, "etc"))
         self.hook = os.path.join(self.tmp, "hook.sh")
@@ -109,13 +110,16 @@ class ProfileGatingTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def loaded(self, extra_env=None):
+    def setv_loaded(self, extra_env=None):
+        return self.loaded(extra_env, probe="_setv_prompt")
+
+    def loaded(self, extra_env=None, probe="_cmdhelp_widget"):
         """Source the hook in an interactive bash attached to a pty (the hook requires a tty)."""
         import pty
         master, slave = pty.openpty()
         env = {"HOME": self.home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TERM": "dumb"}
         env.update(extra_env or {})
-        script = '. "%s"; if type _cmdhelp_widget >/dev/null 2>&1; then echo LOADED >&3; else echo NOT >&3; fi' % self.hook
+        script = '. "%s"; if type %s >/dev/null 2>&1; then echo LOADED >&3; else echo NOT >&3; fi' % (self.hook, probe)
         r, w = os.pipe()
         p = subprocess.Popen(["bash", "--norc", "--noprofile", "-i", "-c", "exec 3>&%d; %s" % (w, script)],
                              stdin=slave, stdout=slave, stderr=slave, env=env, pass_fds=(w,))
@@ -142,6 +146,15 @@ class ProfileGatingTest(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp, "etc"))
         open(os.path.join(self.tmp, "etc", "enable-all"), "w").close()
         self.assertTrue(self.loaded())
+
+    def test_setv_is_a_separate_opt_in(self):
+        os.makedirs(os.path.join(self.home, ".config", "cmdhelp"))
+        open(os.path.join(self.home, ".config", "cmdhelp", "enabled"), "w").close()
+        self.assertTrue(self.loaded())
+        self.assertFalse(self.setv_loaded())                     # keys on, setv still off
+        open(os.path.join(self.home, ".config", "cmdhelp", "setv"), "w").close()
+        self.assertTrue(self.setv_loaded())
+        self.assertFalse(self.setv_loaded({"CMDHELP_DISABLE": "1"}))
 
     def test_disable_wins(self):
         self.assertFalse(self.loaded({"CMDHELP_ENABLE": "1", "CMDHELP_DISABLE": "1"}))
@@ -210,6 +223,7 @@ class WidgetContextTest(unittest.TestCase):
         self.assertIn("CMDHELP_LAST_CMD=tar -xzf secret-pass.tgz", text)
         self.assertIn("CMDHELP_LINE=half typed", text)
         self.assertIn("CMDHELP_HISTORY=", text)                   # this session's history is handed over
+        self.assertIn("CMDHELP_SHELL=", text)
         self.assertIn("tar -xzf secret-pass.tgz", text.split("CMDHELP_HISTORY=", 1)[1])
         argv = [l for l in text.splitlines() if l.startswith("ARGV:")][0]
         self.assertNotIn("secret-pass", argv)        # last command NOT on argv

@@ -1,4 +1,4 @@
-%{!?pkg_version: %global pkg_version 0.5.0}
+%{!?pkg_version: %global pkg_version 0.6.0}
 # Install on EL7 (rpm 4.11) and newer: Fedora's default zstd payload is unreadable for rpm < 4.14,
 # so force gzip and SHA-256 file digests no matter which distro builds the package.
 %global _binary_payload w9.gzdio
@@ -20,6 +20,7 @@ Source0:        cmdhelp.pyz
 Source1:        cmdhelp.sh
 Source2:        cmdhelp.bash
 Source3:        cmdhelp.zsh
+Source4:        setv.bash
 BuildArch:      noarch
 
 Requires:       /usr/bin/python3
@@ -44,6 +45,7 @@ commands, and local man pages parsed on demand.
 install -Dpm 0644 %{SOURCE0} %{buildroot}%{_datadir}/cmdhelp/cmdhelp.pyz
 install -Dpm 0644 %{SOURCE2} %{buildroot}%{_datadir}/cmdhelp/cmdhelp.bash
 install -Dpm 0644 %{SOURCE3} %{buildroot}%{_datadir}/cmdhelp/cmdhelp.zsh
+install -Dpm 0644 %{SOURCE4} %{buildroot}%{_datadir}/cmdhelp/setv.bash
 install -Dpm 0644 %{SOURCE1} %{buildroot}%{_sysconfdir}/profile.d/cmdhelp.sh
 install -d %{buildroot}%{_sysconfdir}/cmdhelp
 install -d %{buildroot}%{_bindir}
@@ -64,10 +66,18 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %{_datadir}/cmdhelp/cmdhelp.pyz
 %{_datadir}/cmdhelp/cmdhelp.bash
 %{_datadir}/cmdhelp/cmdhelp.zsh
+%{_datadir}/cmdhelp/setv.bash
 %config(noreplace) %{_sysconfdir}/profile.d/cmdhelp.sh
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
+* Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.6.0-1
+- setv: read-based shell variables with a prompt line (secrets masked, never in history);
+  separate opt-in (cmdhelp --enable setv); bash 4.0+ incl. EL6; keeps $? for PS1/other hooks
+- After a command put a password into history: suggest history -d, setv/read -s, and the same
+  command using the variable (MYSQL_PWD for mysql); explanations mark setv variables
+- Only setv variable names/kinds reach cmdhelp, never values
+
 * Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.5.0-1
 - Your own past command lines are suggested first for the command you're typing (history files
   plus this session's commands, which bash only writes on exit), ranked by recency and use

@@ -377,8 +377,21 @@ def _guess_arg(t, cmd=None):
     return "argument"
 
 
+def _setv_note(token, sv):
+    notes = []
+    for name in re.findall(r"\$\{?([A-Za-z_]\w*)\}?", token):
+        kind = sv.get(name)
+        if kind == "s":
+            notes.append("$%s is a setv secret: its value never appears on screen or in history" % name)
+        elif kind:
+            notes.append("$%s is set via setv" % name)
+    return "; ".join(notes)
+
+
 def explain(kb, line, mode="normal", man="sync"):
     """Return dict: rows per segment + related pitfalls/combos for verbose mode."""
+    from .kb import setv_vars
+    sv = setv_vars() or {}
     toks = tokenize(line)
     result = {"segments": [], "pitfalls": [], "related": [], "see": [], "keys": []}
     for seg, sep in split_segments(toks):
@@ -388,6 +401,9 @@ def explain(kb, line, mode="normal", man="sync"):
         if not seg:
             continue
         rows, name = explain_segment(kb, seg, mode, man)
+        if sv:
+            rows = [(t, k, (x + "  [" + n + "]" if x else n) if n else x)
+                    for t, k, x in rows for n in [_setv_note(t, sv)]]
         result["segments"].append({"rows": rows, "cmd": name})
         if name:
             e = kb.get(name, man=man)
