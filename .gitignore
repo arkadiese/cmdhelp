@@ -1,3 +1,6 @@
 dist/
 __pycache__/
 *.pyc
+
+# tldr-pages checkout used only to rebuild cmdhelp/data/kb.json.gz
+/tldr/

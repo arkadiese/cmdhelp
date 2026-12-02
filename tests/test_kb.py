@@ -96,6 +96,12 @@ class MergeTest(unittest.TestCase):
         m = merge_man_flags(base, self.MAN)
         self.assertEqual(m["flags"][0]["normal"], "Hand-written explanation.")
 
+    def test_setv_in_kb(self):
+        k = kb()
+        for name in ("setv", "unsetv", "vars"):
+            self.assertTrue(k.get(name, man="none"), name + " missing from KB")
+        self.assertIn("prompt", k.get("setv", man="none")["summary"]["verbose"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()
