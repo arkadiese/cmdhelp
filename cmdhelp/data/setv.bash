@@ -8,8 +8,9 @@
 #   vars                   list tracked vars with exp/loc flag (secrets stay masked)
 #
 #   SETV_SECRET_TTL=900    optional: auto-unset secrets after N seconds (0 = off)
-#   SETV_LINE=1            prompt line: 1 = show once when vars change (default, quiet),
-#                          2 = show on every prompt, 0 = never (vars still tracked)
+#   SETV_LINE=1            show tracked vars as a prompt prefix (default); 0 = off (still tracked).
+#                          The prefix lives in PS1, so it updates in place and vanishes when
+#                          nothing is set, instead of printing a new line every prompt.
 #
 # Works on bash 4.0+ (EL6's 4.1 included). Keeps $? intact for PS1 and other PROMPT_COMMAND hooks.
 
@@ -26,6 +27,7 @@ else
   declare -A _SETV_KIND _SETV_TIME
 fi
 : "${SETV_SECRET_TTL:=0}" "${SETV_LINE:=1}"
+_SETV_SEG=""                                    # the PS1 prefix; recomputed each prompt
 
 # glyphs: fall back to ASCII when the locale isn't UTF-8 (old servers with LANG=C)
 case "${LC_ALL:-${LC_CTYPE:-${LANG-}}}" in
@@ -90,34 +92,42 @@ vars() {
   done | sort
 }
 
+# Rebuild the PS1 prefix ($_SETV_SEG) from the tracked vars. It's plain text (no color), so
+# readline counts its width correctly on every bash/terminal, and it simply isn't there when
+# nothing is set. Also forgets plain-`unset` vars and expires secrets past their TTL.
 _setv_prompt() {
   local _sv_st=$?                               # keep the last command's exit status for PS1 / other hooks
-  local _sv_n _sv_v _sv_out="" _sv_plain="" _sv_e=$'\e'
+  local _sv_n _sv_v _sv_plain=""
   for _sv_n in "${!_SETV_KIND[@]}"; do
-    # forget vars removed with plain `unset`
     _setv_isset "$_sv_n" || { unset "_SETV_KIND[$_sv_n]" "_SETV_TIME[$_sv_n]"; continue; }
     if [[ ${_SETV_KIND[$_sv_n]} == s ]]; then
       if (( SETV_SECRET_TTL > 0 && SECONDS - _SETV_TIME[$_sv_n] >= SETV_SECRET_TTL )); then
-        unsetv "$_sv_n"; printf '%s[setv] %s expired%s\n' "$_sv_e[2m" "$_sv_n" "$_sv_e[0m"; continue
+        unsetv "$_sv_n"; printf '%s[setv] %s expired%s\n' $'\e[2m' "$_sv_n" $'\e[0m'; continue
       fi
-      _sv_out+=" $_sv_n=$_sv_e[33m$_SETV_MASK$_sv_e[0m"; _sv_plain+=" $_sv_n=$_SETV_MASK"
+      _sv_plain+=" $_sv_n=$_SETV_MASK"
     else
       _sv_v=${!_sv_n}; _sv_v=${_sv_v//$'\n'/$_SETV_NL}; _sv_v=${_sv_v//[[:cntrl:]]/?}
       (( ${#_sv_v} > 24 )) && _sv_v="${_sv_v:0:23}$_SETV_ELL"
-      _sv_out+=" $_sv_n=$_sv_e[36m$_sv_v$_sv_e[0m"; _sv_plain+=" $_sv_n=$_sv_v"
+      _sv_plain+=" $_sv_n=$_sv_v"
     fi
   done
-  # SETV_LINE=1 (default): only reprint when the set changed, so idle prompts stay clean.
-  # SETV_LINE=2: show on every prompt.
-  if (( SETV_LINE )) && [[ -n $_sv_out ]] && { (( SETV_LINE != 1 )) || [[ $_sv_plain != ${_SETV_LAST-} ]]; }; then
+  if (( SETV_LINE )) && [[ -n $_sv_plain ]]; then
     if (( ${#_sv_plain} + 4 > ${COLUMNS:-80} )); then
-      _sv_out=" ${#_SETV_KIND[@]} vars set (type 'vars')"
+      _SETV_SEG="[${#_SETV_KIND[@]} vars] "
+    else
+      _SETV_SEG="[$_sv_plain ] "
     fi
-    printf '%s[%s%s %s]%s\n' "$_sv_e[2m" "$_sv_e[0m" "$_sv_out" "$_sv_e[2m" "$_sv_e[0m"
+  else
+    _SETV_SEG=""
   fi
-  _SETV_LAST=$_sv_plain          # remember the current set for next prompt's change check
+  # keep the prefix in PS1 even if something reset PS1 after we loaded (e.g. ~/.bashrc on login)
+  [[ -n ${PS1-} && $PS1 != *'${_SETV_SEG}'* ]] && PS1='${_SETV_SEG}'"$PS1"
   return $_sv_st
 }
 
+# Expand $_SETV_SEG at the front of PS1 every time the prompt is drawn (guard against double-wrap).
+if [[ -n ${PS1-} && $PS1 != *'${_SETV_SEG}'* ]]; then
+  PS1='${_SETV_SEG}'"$PS1"
+fi
 [[ $PROMPT_COMMAND == *_setv_prompt* ]] || \
   PROMPT_COMMAND="_setv_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
