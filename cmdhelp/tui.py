@@ -9,6 +9,7 @@ from prompt_toolkit.completion import Completer, Completion, PathCompleter
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import has_completions, completion_is_selected
 from prompt_toolkit.formatted_text import ANSI, HTML
+from prompt_toolkit.mouse_events import MouseEventType
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import Layout, HSplit, Window, FloatContainer, Float
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
@@ -309,7 +310,7 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
         return ANSI("\n".join(lines[state.scroll:]))
 
     def toolbar():
-        return HTML(" <b>[%s]</b>  F1 help  F2 mode  F3 %s  Tab complete  Enter accept  Esc quit  "
+        return HTML(" <b>[%s]</b>  F1 help  F2 mode  F3 %s  Tab complete  Enter accept  PgUp/PgDn or wheel scroll  Esc quit  "
                     % (MODE_LABEL[state.mode], "explain" if state.view == "sheet" else "cheat sheet"))
 
     kbind = KeyBindings()
@@ -366,8 +367,19 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
     def _(event):
         event.app.exit(result=None)
 
+    class ScrollControl(FormattedTextControl):
+        """Wheel over the explanation pane scrolls it, instead of the terminal scrollback."""
+        def mouse_handler(self, mouse_event):
+            if mouse_event.event_type == MouseEventType.SCROLL_UP:
+                state.scroll = max(0, state.scroll - 3)
+            elif mouse_event.event_type == MouseEventType.SCROLL_DOWN:
+                state.scroll += 3
+            else:
+                return super(ScrollControl, self).mouse_handler(mouse_event)
+            return None
+
     input_win = Window(BufferControl(buffer=buf), height=1, get_line_prefix=lambda *a: [("class:prompt", "$ ")])
-    lower = Window(FormattedTextControl(lower_text), wrap_lines=True, height=Dimension(min=6, preferred=20))
+    lower = Window(ScrollControl(lower_text), wrap_lines=True, height=Dimension(min=6, preferred=20))
     body = FloatContainer(
         content=HSplit([
             input_win,
@@ -399,7 +411,8 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
             pass
 
     app = Application(layout=Layout(body, focused_element=input_win), key_bindings=kbind, style=style,
-                      full_screen=False, mouse_support=False, erase_when_done=True, **io_kwargs)
+                      full_screen=False, mouse_support=(os.environ.get("CMDHELP_NOMOUSE") is None),
+                      erase_when_done=True, **io_kwargs)
     def on_kb_change():
         """Called from the man-page thread: redraw, and re-run completion so new knowledge
         (descriptions, 'not in your version' marks) shows up without another keystroke."""
