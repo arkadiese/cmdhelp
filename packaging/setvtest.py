@@ -127,6 +127,15 @@ def main(path):
         out = strip(sh.run("echo rc=$?"))
         check("$? survives the prompt hook", "rc=1" in out, out)
 
+        # a variable named like setv's own internals must still assign the user's var (not shadow ours)
+        for tgt in ("name", "val", "n"):
+            sh.send("setv %s\n" % tgt)
+            sh.expect("%s: " % tgt)
+            sh.run("spaced %s here" % tgt)
+        out = strip(sh.run('echo "C=[$name][$val][$n]"'))
+        check("names colliding with internals assign the user var",
+              "C=[spaced name here][spaced val here][spaced n here]" in out, out)
+
         out = strip(sh.run("vars"))
         ok = re.search(r"DBPASS\s+loc\s+\u2022+", out) and re.search(r"DBUSER\s+exp\s+aviv_ro", out)
         check("vars: flags + masking", bool(ok), out)

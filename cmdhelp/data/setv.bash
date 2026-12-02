@@ -34,78 +34,82 @@ esac
 
 _setv_isset() { [[ -n ${!1+x} ]]; }            # [[ -v NAME ]] is bash 4.2+
 
+# All internal locals use a reserved _sv_ prefix so they never collide with the variable
+# the user is setting: `setv name`, `setv val`, `setv n` etc. must assign the user's var,
+# not shadow one of ours (bash locals are dynamically scoped, and ${!_sv_name} would
+# otherwise resolve back into this function's own locals).
 setv() {
-  local secret=0 exp=1 opt OPTIND val
-  while getopts "sl" opt; do
-    case $opt in
-      s) secret=1 ;;
-      l) exp=0 ;;
+  local _sv_secret=0 _sv_exp=1 _sv_opt OPTIND _sv_val
+  while getopts "sl" _sv_opt; do
+    case $_sv_opt in
+      s) _sv_secret=1 ;;
+      l) _sv_exp=0 ;;
       *) echo "usage: setv [-s] [-l] NAME [prompt]" >&2; return 2 ;;
     esac
   done
   shift $((OPTIND-1))
-  local name=${1-} prompt=${2:-"${1-}: "}
-  [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "setv: bad name '$name'" >&2; return 1; }
+  local _sv_name=${1-} _sv_prompt=${2:-"${1-}: "}
+  [[ $_sv_name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "setv: bad name '$_sv_name'" >&2; return 1; }
 
-  if (( secret )); then
-    IFS= read -rsp "$prompt" val || { echo; return 1; }
+  if (( _sv_secret )); then
+    IFS= read -rsp "$_sv_prompt" _sv_val || { echo; return 1; }
     echo
   else
-    IFS= read -rep "$prompt" -i "${!name-}" val || return 1   # prefilled with current value
+    IFS= read -rep "$_sv_prompt" -i "${!_sv_name-}" _sv_val || return 1   # prefilled with current value
   fi
 
-  printf -v "$name" '%s' "$val" || return 1    # e.g. readonly variable
-  if (( exp )); then export "$name"; else export -n "$name"; fi
-  if (( secret )); then _SETV_KIND[$name]=s; else _SETV_KIND[$name]=p; fi
-  _SETV_TIME[$name]=$SECONDS
+  printf -v "$_sv_name" '%s' "$_sv_val" || return 1    # e.g. readonly variable
+  if (( _sv_exp )); then export "$_sv_name"; else export -n "$_sv_name"; fi
+  if (( _sv_secret )); then _SETV_KIND[$_sv_name]=s; else _SETV_KIND[$_sv_name]=p; fi
+  _SETV_TIME[$_sv_name]=$SECONDS
 }
 
 unsetv() {
-  local n
-  for n in "$@"; do
-    [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "unsetv: bad name '$n'" >&2; continue; }
-    unset "$n" "_SETV_KIND[$n]" "_SETV_TIME[$n]"
+  local _sv_n
+  for _sv_n in "$@"; do
+    [[ $_sv_n =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "unsetv: bad name '$_sv_n'" >&2; continue; }
+    unset "$_sv_n" "_SETV_KIND[$_sv_n]" "_SETV_TIME[$_sv_n]"
   done
 }
 
 vars() {
-  local n flag v
-  for n in "${!_SETV_KIND[@]}"; do
-    _setv_isset "$n" || continue
-    if [[ $(declare -p "$n" 2>/dev/null) =~ ^declare\ -[a-zA-Z]*x ]]; then flag=exp; else flag=loc; fi
-    if [[ ${_SETV_KIND[$n]} == s ]]; then
-      printf '%-20s %-4s %s\n' "$n" "$flag" "$_SETV_MASK"
+  local _sv_n _sv_flag _sv_v
+  for _sv_n in "${!_SETV_KIND[@]}"; do
+    _setv_isset "$_sv_n" || continue
+    if [[ $(declare -p "$_sv_n" 2>/dev/null) =~ ^declare\ -[a-zA-Z]*x ]]; then _sv_flag=exp; else _sv_flag=loc; fi
+    if [[ ${_SETV_KIND[$_sv_n]} == s ]]; then
+      printf '%-20s %-4s %s\n' "$_sv_n" "$_sv_flag" "$_SETV_MASK"
     else
-      v=${!n}; v=${v//[[:cntrl:]]/?}         # never send control/escape characters to the terminal
-      printf '%-20s %-4s %s\n' "$n" "$flag" "$v"
+      _sv_v=${!_sv_n}; _sv_v=${_sv_v//[[:cntrl:]]/?}   # never send control/escape characters to the terminal
+      printf '%-20s %-4s %s\n' "$_sv_n" "$_sv_flag" "$_sv_v"
     fi
   done | sort
 }
 
 _setv_prompt() {
-  local st=$?                                  # keep the last command's exit status for PS1 / other hooks
-  local n v out="" plain="" e=$'\e'
-  for n in "${!_SETV_KIND[@]}"; do
+  local _sv_st=$?                               # keep the last command's exit status for PS1 / other hooks
+  local _sv_n _sv_v _sv_out="" _sv_plain="" _sv_e=$'\e'
+  for _sv_n in "${!_SETV_KIND[@]}"; do
     # forget vars removed with plain `unset`
-    _setv_isset "$n" || { unset "_SETV_KIND[$n]" "_SETV_TIME[$n]"; continue; }
-    if [[ ${_SETV_KIND[$n]} == s ]]; then
-      if (( SETV_SECRET_TTL > 0 && SECONDS - _SETV_TIME[$n] >= SETV_SECRET_TTL )); then
-        unsetv "$n"; printf '%s[setv] %s expired%s\n' "$e[2m" "$n" "$e[0m"; continue
+    _setv_isset "$_sv_n" || { unset "_SETV_KIND[$_sv_n]" "_SETV_TIME[$_sv_n]"; continue; }
+    if [[ ${_SETV_KIND[$_sv_n]} == s ]]; then
+      if (( SETV_SECRET_TTL > 0 && SECONDS - _SETV_TIME[$_sv_n] >= SETV_SECRET_TTL )); then
+        unsetv "$_sv_n"; printf '%s[setv] %s expired%s\n' "$_sv_e[2m" "$_sv_n" "$_sv_e[0m"; continue
       fi
-      out+=" $n=$e[33m$_SETV_MASK$e[0m"; plain+=" $n=$_SETV_MASK"
+      _sv_out+=" $_sv_n=$_sv_e[33m$_SETV_MASK$_sv_e[0m"; _sv_plain+=" $_sv_n=$_SETV_MASK"
     else
-      v=${!n}; v=${v//$'\n'/$_SETV_NL}; v=${v//[[:cntrl:]]/?}
-      (( ${#v} > 24 )) && v="${v:0:23}$_SETV_ELL"
-      out+=" $n=$e[36m$v$e[0m"; plain+=" $n=$v"
+      _sv_v=${!_sv_n}; _sv_v=${_sv_v//$'\n'/$_SETV_NL}; _sv_v=${_sv_v//[[:cntrl:]]/?}
+      (( ${#_sv_v} > 24 )) && _sv_v="${_sv_v:0:23}$_SETV_ELL"
+      _sv_out+=" $_sv_n=$_sv_e[36m$_sv_v$_sv_e[0m"; _sv_plain+=" $_sv_n=$_sv_v"
     fi
   done
-  if (( SETV_LINE )) && [[ -n $out ]]; then
-    if (( ${#plain} + 4 > ${COLUMNS:-80} )); then
-      out=" ${#_SETV_KIND[@]} vars set (type 'vars')"
+  if (( SETV_LINE )) && [[ -n $_sv_out ]]; then
+    if (( ${#_sv_plain} + 4 > ${COLUMNS:-80} )); then
+      _sv_out=" ${#_SETV_KIND[@]} vars set (type 'vars')"
     fi
-    printf '%s[%s%s %s]%s\n' "$e[2m" "$e[0m" "$out" "$e[2m" "$e[0m"
+    printf '%s[%s%s %s]%s\n' "$_sv_e[2m" "$_sv_e[0m" "$_sv_out" "$_sv_e[2m" "$_sv_e[0m"
   fi
-  return $st
+  return $_sv_st
 }
 
 [[ $PROMPT_COMMAND == *_setv_prompt* ]] || \
