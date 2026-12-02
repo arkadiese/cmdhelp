@@ -49,6 +49,9 @@ setv() {
   done
   shift $((OPTIND-1))
   local _sv_name=${1-} _sv_prompt=${2:-"${1-}: "}
+  if [[ $_sv_name == *=* ]]; then          # `setv NAME=value` would leak the value to history; read it instead
+    echo "setv: don't pass the value. Run 'setv ${_sv_name%%=*}' and type it at the prompt." >&2; return 1
+  fi
   [[ $_sv_name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "setv: bad name '$_sv_name'" >&2; return 1; }
 
   if (( _sv_secret )); then

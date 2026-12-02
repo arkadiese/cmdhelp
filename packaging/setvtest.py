@@ -136,6 +136,9 @@ def main(path):
         check("names colliding with internals assign the user var",
               "C=[spaced name here][spaced val here][spaced n here]" in out, out)
 
+        out = strip(sh.run("setv NAME='x y'"))
+        check("setv NAME=value is rejected with a hint", "Run 'setv NAME'" in out, out)
+
         out = strip(sh.run("vars"))
         ok = re.search(r"DBPASS\s+loc\s+\u2022+", out) and re.search(r"DBUSER\s+exp\s+aviv_ro", out)
         check("vars: flags + masking", bool(ok), out)
