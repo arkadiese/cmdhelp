@@ -139,6 +139,10 @@ def main(path):
         out = strip(sh.run("setv NAME='x y'"))
         check("setv NAME=value is rejected with a hint", "Run 'setv NAME'" in out, out)
 
+        sh.send("setv QUIETV\n"); sh.expect("QUIETV: "); sh.run("val1")   # prints the line once
+        idle = strip(sh.run("")) + strip(sh.run("")) + strip(sh.run("echo hi"))
+        check("prompt line stays quiet when nothing changed", "QUIETV=" not in idle, idle)
+
         out = strip(sh.run("vars"))
         ok = re.search(r"DBPASS\s+loc\s+\u2022+", out) and re.search(r"DBUSER\s+exp\s+aviv_ro", out)
         check("vars: flags + masking", bool(ok), out)

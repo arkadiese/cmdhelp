@@ -8,7 +8,8 @@
 #   vars                   list tracked vars with exp/loc flag (secrets stay masked)
 #
 #   SETV_SECRET_TTL=900    optional: auto-unset secrets after N seconds (0 = off)
-#   SETV_LINE=0            hide the prompt line (vars still tracked)
+#   SETV_LINE=1            prompt line: 1 = show once when vars change (default, quiet),
+#                          2 = show on every prompt, 0 = never (vars still tracked)
 #
 # Works on bash 4.0+ (EL6's 4.1 included). Keeps $? intact for PS1 and other PROMPT_COMMAND hooks.
 
@@ -106,12 +107,15 @@ _setv_prompt() {
       _sv_out+=" $_sv_n=$_sv_e[36m$_sv_v$_sv_e[0m"; _sv_plain+=" $_sv_n=$_sv_v"
     fi
   done
-  if (( SETV_LINE )) && [[ -n $_sv_out ]]; then
+  # SETV_LINE=1 (default): only reprint when the set changed, so idle prompts stay clean.
+  # SETV_LINE=2: show on every prompt.
+  if (( SETV_LINE )) && [[ -n $_sv_out ]] && { (( SETV_LINE != 1 )) || [[ $_sv_plain != ${_SETV_LAST-} ]]; }; then
     if (( ${#_sv_plain} + 4 > ${COLUMNS:-80} )); then
       _sv_out=" ${#_SETV_KIND[@]} vars set (type 'vars')"
     fi
     printf '%s[%s%s %s]%s\n' "$_sv_e[2m" "$_sv_e[0m" "$_sv_out" "$_sv_e[2m" "$_sv_e[0m"
   fi
+  _SETV_LAST=$_sv_plain          # remember the current set for next prompt's change check
   return $_sv_st
 }
 
