@@ -47,7 +47,7 @@ sudo apt update && sudo apt install cmdhelp
 ```
 
 Or a single file: download `cmdhelp_<version>-1_all.deb` from the GitHub release and run `sudo apt install ./cmdhelp_<version>-1_all.deb`.
-Tested on Debian 11 and 12 and Ubuntu 20.04, 22.04 and 24.04. It is the same key as the RPM repo, and apt rejects an index
+Tested on Debian 12 and Ubuntu 20.04, 22.04 and 24.04 (Debian 11 is end of life and its mirrors no longer serve it, so CI skips it). It is the same key as the RPM repo, and apt rejects an index
 or a Release file that was altered after signing.
 
 Enable it the same way as on RPM systems (`cmdhelp --enable`, then `cmdhelp --enable setv` if you want setv). Debian and Ubuntu only
