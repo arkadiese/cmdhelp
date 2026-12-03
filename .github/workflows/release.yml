@@ -48,6 +48,24 @@ jobs:
             dist/*.rpm
             dist/cmdhelp.pyz
 
+  build-deb:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq python3 dpkg-dev git ca-certificates >/dev/null
+      - uses: actions/checkout@v5
+      - name: Version
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then V="${{ github.event.release.tag_name }}"; V="${V#v}"; else V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' cmdhelp/__init__.py); fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Build .deb
+        run: sh packaging/build_deb.sh "${{ steps.v.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-deb
+          path: dist/*.deb
+
   sign:
     needs: build
     runs-on: ubuntu-latest
@@ -76,6 +94,36 @@ jobs:
           name: site
           path: site
 
+  sign-deb:
+    needs: [sign, build-deb]
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq dpkg-dev gnupg git ca-certificates >/dev/null
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-deb
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - name: Build + sign the apt repository next to the dnf one
+        env:
+          RPM_GPG_PRIVATE_KEY: ${{ secrets.RPM_GPG_PRIVATE_KEY }}
+          CMDHELP_GPG_PASSPHRASE: ${{ secrets.RPM_GPG_PASSPHRASE }}
+        run: |
+          umask 077
+          KEYFILE=$(mktemp)
+          if [ -n "$RPM_GPG_PRIVATE_KEY" ]; then printf '%s\n' "$RPM_GPG_PRIVATE_KEY" > "$KEYFILE"; fi
+          CMDHELP_GPG_KEY_FILE="$KEYFILE" sh packaging/deb_repo.sh dist site "$SITE_URL"
+          shred -u "$KEYFILE" 2>/dev/null || rm -f "$KEYFILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-full
+          path: site
+
   verify:
     needs: sign
     runs-on: ubuntu-latest
@@ -92,25 +140,42 @@ jobs:
       - name: Install from the repo like a user (gpgcheck when signed) + tamper test
         run: docker run --rm -v "$PWD:/w" ${{ matrix.image }} sh /w/packaging/verify_repo.sh /w/site
 
+  verify-deb:
+    needs: sign-deb
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        image: ["debian:11", "debian:12", "ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-full
+          path: site
+      - name: apt install like a user (signed-by when signed) + tamper tests
+        run: docker run --rm -v "$PWD:/w" ${{ matrix.image }} sh /w/packaging/verify_deb.sh /w/site
+
   publish:
-    needs: verify
+    needs: [verify, verify-deb]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: site
+          name: site-full
           path: site
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
-      - name: GitHub Release assets (signed RPM, pyz, public key)
+      - name: GitHub Release assets (signed RPM, .deb, pyz, public key)
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name }}
           files: |
             site/rpm/*.rpm
+            site/deb/*.deb
             dist/cmdhelp.pyz
             site/RPM-GPG-KEY-cmdhelp
       - uses: actions/upload-pages-artifact@v3

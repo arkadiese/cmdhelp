@@ -131,3 +131,61 @@ jobs:
           name: signed-site
           path: site
       - run: docker run --rm -v "$PWD:/w" ${{ matrix.image }} sh /w/packaging/verify_repo.sh /w/site
+
+  deb:
+    name: Build .deb (Ubuntu)
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq python3 dpkg-dev git ca-certificates >/dev/null
+      - uses: actions/checkout@v5
+      - run: sh packaging/build_deb.sh
+      - run: dpkg-deb -I dist/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/*.deb
+
+  # Throwaway key generated here (never the release key): sign the apt repo, then install on six
+  # Debian/Ubuntu releases through signed-by, with tamper tests that must be rejected.
+  deb-sign-test:
+    name: Sign apt repo with a throwaway key
+    needs: deb
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq dpkg-dev gnupg git ca-certificates >/dev/null
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: dist
+      - name: Generate throwaway RSA key, sign, build repo
+        run: |
+          export GNUPGHOME=$(mktemp -d); chmod 700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase ci-only \
+              --quick-gen-key "cmdhelp CI throwaway <ci@invalid>" rsa4096 sign 1d
+          gpg --batch --pinentry-mode loopback --passphrase ci-only --armor --export-secret-keys > /tmp/ci.key
+          unset GNUPGHOME
+          CMDHELP_GPG_KEY_FILE=/tmp/ci.key CMDHELP_GPG_PASSPHRASE=ci-only \
+            sh packaging/deb_repo.sh dist site https://example.invalid/cmdhelp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-deb-site
+          path: site
+
+  deb-install:
+    name: apt install on ${{ matrix.image }} (signed)
+    needs: deb-sign-test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:11", "debian:12", "ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-deb-site
+          path: site
+      - run: docker run --rm -v "$PWD:/w" ${{ matrix.image }} sh /w/packaging/verify_deb.sh /w/site

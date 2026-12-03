@@ -131,6 +131,49 @@ class ProfileGatingTest(unittest.TestCase):
         os.close(master)
         return out.strip() == "LOADED"
 
+    def probe(self, script, extra_env=None):
+        """Run `script` in an interactive bash on a pty; whatever it writes to fd 3 is returned."""
+        import pty
+        master, slave = pty.openpty()
+        env = {"HOME": self.home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TERM": "dumb"}
+        env.update(extra_env or {})
+        r, w = os.pipe()
+        p = subprocess.Popen(["bash", "--norc", "--noprofile", "-i", "-c", "exec 3>&%d; %s" % (w, script)],
+                             stdin=slave, stdout=slave, stderr=slave, env=env, pass_fds=(w,))
+        os.close(slave)
+        os.close(w)
+        out = os.read(r, 200).decode()
+        p.wait(10)
+        os.close(r)
+        os.close(master)
+        return out.strip()
+
+    def enable_keys(self):
+        os.makedirs(os.path.join(self.home, ".config", "cmdhelp"))
+        open(os.path.join(self.home, ".config", "cmdhelp", "enabled"), "w").close()
+
+    def test_sourced_twice_loads_once(self):
+        """Debian/Ubuntu login shells run the hook from /etc/profile AND from ~/.bashrc."""
+        self.enable_keys()
+        share = os.path.join(self.tmp, "share")
+        with open(os.path.join(share, "cmdhelp.bash"), "a") as fh:      # count real loads in the temp copy
+            fh.write("\n_LOADS=$(( ${_LOADS:-0} + 1 ))\n")
+        out = self.probe('. "%s"; . "%s"; . "%s"; echo "n=$_LOADS" >&3' % (self.hook, self.hook, self.hook))
+        self.assertEqual(out, "n=1")
+
+    def test_load_guard_is_not_exported(self):
+        """A child shell must load afresh (functions don't survive exec), so the mark can't be exported."""
+        self.enable_keys()
+        out = self.probe('. "%s"; bash -c \'echo "child=[${_CMDHELP_LOADED_KEYS:-}]" >&3\' 3>&3' % self.hook)
+        self.assertEqual(out, "child=[]")
+
+    def test_source_after_enable_still_loads(self):
+        """cmdhelp --enable tells the user to `source` the hook: it must work in a shell that already ran it."""
+        out = self.probe('. "%s"; mkdir -p "$HOME/.config/cmdhelp"; : > "$HOME/.config/cmdhelp/enabled"; '
+                         '. "%s"; if type _cmdhelp_widget >/dev/null 2>&1; then echo LOADED >&3; else echo NOT >&3; fi'
+                         % (self.hook, self.hook))
+        self.assertEqual(out, "LOADED")
+
     def test_default_off(self):
         self.assertFalse(self.loaded())
 

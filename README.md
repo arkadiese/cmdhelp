@@ -38,6 +38,22 @@ cmdhelp --enable        # for your user: keybindings + ?? in new bash shells (cm
 - An admin can enable it for every user with `sudo touch /etc/cmdhelp/enable-all`.
 - `CMDHELP_DISABLE=1` always wins.
 
+### Debian / Ubuntu (apt)
+
+```sh
+sudo curl -fsSL -o /usr/share/keyrings/cmdhelp.gpg https://arkadiese.github.io/cmdhelp/cmdhelp-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/cmdhelp.gpg] https://arkadiese.github.io/cmdhelp/deb/ ./" | sudo tee /etc/apt/sources.list.d/cmdhelp.list
+sudo apt update && sudo apt install cmdhelp
+```
+
+Or a single file: download `cmdhelp_<version>-1_all.deb` from the GitHub release and run `sudo apt install ./cmdhelp_<version>-1_all.deb`.
+Tested on Debian 11 and 12 and Ubuntu 20.04, 22.04 and 24.04. It is the same key as the RPM repo, and apt rejects an index
+or a Release file that was altered after signing.
+
+Enable it the same way as on RPM systems (`cmdhelp --enable`, then `cmdhelp --enable setv` if you want setv). Debian and Ubuntu only
+read `/etc/profile.d` in login shells, so `--enable` also adds a small marked block to your own `~/.bashrc`, so new terminal tabs and
+tmux windows load it too. `cmdhelp --disable` removes the block again and leaves the rest of the file untouched.
+
 ### Anywhere else
 
 ```sh
@@ -179,6 +195,7 @@ git clone --depth 1 https://github.com/tldr-pages/tldr.git ../tldr
 python3 build/build_kb.py ../tldr cmdhelp/data/kb.json.gz
 python3 build/make_pyz.py          # writes dist/cmdhelp.pyz
 sh packaging/build_rpm.sh          # writes dist/cmdhelp-<ver>-1.noarch.rpm (needs rpm-build)
+sh packaging/build_deb.sh          # writes dist/cmdhelp_<ver>-1_all.deb (needs dpkg-deb)
 CMDHELP_GPG_KEY_FILE=key.asc sh packaging/sign_and_repo.sh dist site https://example/cmdhelp   # sign + repo (rpm-sign, createrepo_c)
 ```
 
@@ -213,9 +230,10 @@ Process substitution `<( )`, subshells `( )`, `$( )`, and multi-line heredocs ar
 Bump `__version__` in `cmdhelp/__init__.py`, push, then publish a GitHub Release tagged `vX.Y.Z`
 (Releases > Draft a new release, or `gh release create vX.Y.Z --generate-notes`).
 The GitHub Actions workflow then does the following:
-1. Builds and smoke-tests the RPM in a Fedora container.
-2. Attaches the RPM and the .pyz to a GitHub Release.
-3. Republishes the dnf repo on GitHub Pages.
+1. Builds and smoke-tests the RPM in a Fedora container and the .deb in an Ubuntu one.
+2. Signs both repositories with the same key and installs from them on Debian, Ubuntu, EL6 to EL9 and Fedora.
+3. Attaches the RPM, the .deb and the .pyz to a GitHub Release.
+4. Republishes the dnf and apt repos on GitHub Pages.
 
 To add or deepen a command, add a `cmd(...)` block in `build/curated/*.py`. The DSL is in `_dsl.py`: `F()` defines a flag and `C()` a combo, each taking `min` / `normal` / `verbose` text. Then rebuild.
 
@@ -228,8 +246,8 @@ cmdhelp/            runtime package (stdlib only + vendored prompt_toolkit 3.0.3
   tui.py            prompt_toolkit interface
   data/kb.json.gz   built knowledge base (1.1 MB)
 build/              knowledge-base sources and build scripts
-packaging/          RPM spec, profile.d hook, bash/zsh snippets, build_rpm.sh
-.github/workflows/  release pipeline (RPM + GitHub Release + dnf repo on Pages)
+packaging/          RPM spec, .deb and apt repo scripts, profile.d hook, bash/zsh snippets, build_rpm.sh
+.github/workflows/  release pipeline (RPM + .deb + GitHub Release + dnf and apt repos on Pages)
 install.sh
 ```
 

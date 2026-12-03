@@ -8,6 +8,7 @@
   cmdhelp --init bash|zsh         print shell integration code
 """
 import argparse
+import io
 import os
 import sys
 
@@ -135,6 +136,84 @@ def _enable_marker(feature="keys"):
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "cmdhelp", name)
 
 
+# RHEL's /etc/bashrc sources /etc/profile.d/*.sh for EVERY interactive shell. Debian/Ubuntu only read
+# profile.d from login shells, so a new terminal tab or a tmux window would never load cmdhelp.
+# There --enable adds a small marked block to the user's own ~/.bashrc, and --disable removes it.
+_BASHRC_BEGIN = "# >>> cmdhelp (added by 'cmdhelp --enable'; 'cmdhelp --disable' removes it) >>>"
+_BASHRC_END = "# <<< cmdhelp <<<"
+_BASHRC_BLOCK = "%s\n[ -r /etc/profile.d/cmdhelp.sh ] && . /etc/profile.d/cmdhelp.sh\n%s\n" % (_BASHRC_BEGIN, _BASHRC_END)
+_SYSTEM_BASHRCS = ("/etc/bashrc", "/etc/bash.bashrc")
+
+
+def _bashrc_loads_profile_d(paths=_SYSTEM_BASHRCS):
+    """True when the global bashrc runs the /etc/profile.d/*.sh loop (RHEL family)."""
+    import re
+    for path in paths:
+        try:
+            with io.open(path, "r", encoding="utf-8", errors="replace") as fh:
+                if re.search(r"/etc/profile\.d/\*", fh.read()):   # the glob loop, not a lone file (e.g. Nix's)
+                    return True
+        except (IOError, OSError):
+            continue
+    return False
+
+
+def _set_bashrc_hook(present, bashrc=None):
+    """Add or remove the marked block in ~/.bashrc. Idempotent; leaves everything else byte for byte.
+    Returns True when the file changed."""
+    import re
+    path = os.path.realpath(bashrc or os.path.expanduser("~/.bashrc"))   # keep a dotfiles-manager symlink intact
+    try:   # utf-8 + surrogateescape round-trips any bytes (Python 3.4-3.6 under LANG=C would choke otherwise)
+        with io.open(path, "r", encoding="utf-8", errors="surrogateescape", newline="") as fh:
+            text = fh.read()
+    except (IOError, OSError):
+        text = None
+    pat = re.compile(re.escape(_BASHRC_BEGIN) + r".*?" + re.escape(_BASHRC_END) + r"\n?", re.S)
+    found = pat.search(text) if text else None
+    has = bool(found)
+    if present:
+        if has:
+            return False
+        new = (text or "")
+        if new and not new.endswith("\n"):
+            new += "\n"
+        new += ("\n" if new else "") + _BASHRC_BLOCK
+    else:
+        if not has:
+            return False
+        before, after = text[:found.start()], text[found.end():]
+        if not after and before.endswith("\n\n"):
+            before = before[:-1]        # block was last: also drop the blank separator line we added
+        new = before + after
+    tmp = path + ".cmdhelp.tmp"
+    with io.open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
+        fh.write(new)
+    if text is not None:
+        try:
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        except OSError:
+            pass
+    os.replace(tmp, path)
+    return True
+
+
+def _sync_bashrc_hook(note=True):
+    """Keep ~/.bashrc in line with the markers: block present while ANY cmdhelp feature is enabled."""
+    if _bashrc_loads_profile_d():
+        return
+    want = any(os.path.exists(_enable_marker(f)) for f in ("keys", "setv"))
+    try:
+        changed = _set_bashrc_hook(want)
+    except (IOError, OSError) as e:
+        print("note: could not update ~/.bashrc (%s); add this line yourself:  . /etc/profile.d/cmdhelp.sh" % e)
+        return
+    if changed and note:
+        if want:
+            print("Added a 2-line block to ~/.bashrc so new terminals and tmux windows load it too (cmdhelp --disable removes it).")
+        else:
+            print("Removed the cmdhelp block from ~/.bashrc.")
+
+
 def _toggle(on, feature="keys"):
     m = _enable_marker(feature)
     who = os.environ.get("USER", "you")
@@ -143,6 +222,7 @@ def _toggle(on, feature="keys"):
         if not os.path.isdir(d):
             os.makedirs(d, 0o700)
         open(m, "a").close()
+        _sync_bashrc_hook()
         if feature == "setv":
             print("setv enabled for %s (bash). Open a new shell, or run:  source /usr/share/cmdhelp/setv.bash" % who)
             print("  setv NAME        read a value and export it")
@@ -158,6 +238,7 @@ def _toggle(on, feature="keys"):
             os.unlink(m)
         except OSError:
             pass
+        _sync_bashrc_hook()
         if feature == "setv":
             print("setv disabled for new shells.")
         else:
