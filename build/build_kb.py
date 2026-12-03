@@ -149,6 +149,52 @@ for n, e in cmds.items():
     if cats.get(n):
         e["category"] = cats[n]
 
+# ---- related commands: curated families + authored see + same category ----
+# Priority: authored see first, then family members, then same-category fill. Only keep
+# related commands that actually have an entry (so the UI can show a summary / jump to them).
+REL_CAP = 8
+fam_of = {}                                  # command -> family siblings, in declaration order
+for members in _dsl.FAMILIES.values():
+    for a in members:
+        sibs = fam_of.setdefault(a, [])
+        for x in members:
+            if x != a and x not in sibs:
+                sibs.append(x)
+cat_members = {}                             # category -> commands in it
+for nm, ct in cats.items():
+    cat_members.setdefault(ct, []).append(nm)
+
+
+def _see_of(entry):
+    return entry.get("see", []) if not entry.get("t") else entry.get("se", [])
+
+
+def _authored_see(name):
+    e = cmds.get(name)
+    return list(_see_of(e)) if e else []
+
+
+for name, e in cmds.items():
+    ordered = []
+    def _add(x):
+        if x != name and x in cmds and x not in ordered:
+            ordered.append(x)
+    for x in _authored_see(name):            # 1. hand-written "see also"
+        _add(x)
+    for x in fam_of.get(name, ()):           # 2. family siblings (declaration order)
+        _add(x)
+    ct = cats.get(name)                      # 3. same category, by rank order
+    if ct:
+        for x in cat_members.get(ct, []):
+            _add(x)
+    ordered = ordered[:REL_CAP]
+    if not ordered:
+        continue
+    if e.get("t"):
+        e["se"] = ordered
+    else:
+        e["see"] = ordered
+
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 kb = {"version": 1, "rank": rank, "categories": cats, "cmds": cmds}
 import gzip

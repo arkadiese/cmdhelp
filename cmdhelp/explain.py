@@ -482,9 +482,18 @@ def render_text(kb, line, mode="normal", color=True, man="sync"):
             out.append(c["b"] + "Related ready-made combos:" + c["r"])
             for r in res["related"]:
                 out.append("  %s%s%s  %s" % (c["flag"], r["cmd"], c["r"], r["normal"]))
-        if res["see"]:
-            out.append("")
-            out.append(c["dim"] + "See also: " + ", ".join(dict.fromkeys(res["see"])) + c["r"])
+    # related commands: compact line in normal mode, with one-line descriptions in verbose
+    see = list(dict.fromkeys(res["see"]))
+    if see:
+        out.append("")
+        if mode == "verbose":
+            out.append(c["b"] + "Related commands:" + c["r"])
+            rw = min(max(len(n) for n in see), 16)
+            for n in see:
+                out.append("  %s%s%s  %s" % (c["cmd"], n.ljust(rw), c["r"], kb.summary(n, "normal")))
+        else:
+            out.append(c["dim"] + "Related: " + c["r"] + c["cmd"] + (c["r"] + ", " + c["cmd"]).join(see) + c["r"]
+                       + c["dim"] + "  (type one to see it)" + c["r"])
     return "\n".join(out)
 
 

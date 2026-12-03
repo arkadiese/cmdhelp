@@ -66,6 +66,7 @@ Inside the helper:
 - **Type a word that isn't a command** (`compress`, `firewall`, `dns`) to see commands that do that.
 - **`-`** lists options with explanations. Keep typing letters to build bundles: `tar -xz` suggests `v` and `f` next, learned from real use cases.
 - **Space, then keywords** filters ready-made combos: `tar exclude`, `find delete`, `tcpdump syn`, `rsync mirror`, `ssh tunnel`.
+- **Related commands** are suggested for the tool you typed (`lpstat` points to `lpadmin`, `lpq`, `cancel`, `cupsenable`...; `tar` to `gzip`, `zip`, `rsync`). On a bare command they appear as `[related]` completions you can pick to jump straight to that tool. Drawn from curated families, hand-written see-also lists, and same-category tools.
 - **Enter** on a combo puts the whole line in your prompt. Enter on an option inserts it and you keep typing. Enter with nothing highlighted accepts the line.
 - **F2** cycles the mode (minimal, normal, verbose). **F3** shows the cheat sheet. **F1** shows help. **PgUp/PgDn** scroll. **Esc** quits.
 

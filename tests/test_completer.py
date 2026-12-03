@@ -52,6 +52,15 @@ class CompleterTest(unittest.TestCase):
         bundles = [c.text for c in cs if c.text.startswith("-xz") and len(c.text) == 4]
         self.assertTrue(bundles[0] in ("-xzv", "-xzf"), bundles[:5])
 
+    def test_related_commands_jump(self):
+        cs = [c for c in self.comps("lpstat ") if "rel" in (c.style or "")]
+        names = [c.text.strip() for c in cs]
+        self.assertTrue({"lpadmin", "cancel"} <= set(names), names)
+        self.assertEqual(self.apply("lpstat ", cs[0]).split()[0], names[0])   # jumps to the sibling
+
+    def test_related_suppressed_when_typing_flag(self):
+        self.assertFalse([c for c in self.comps("lpstat -") if "rel" in (c.style or "")])
+
     def test_combo_keyword_filter_replaces_whole_line(self):
         text = "tar exclude"
         cs = [c for c in self.comps(text) if "combo" in (c.style or "")]

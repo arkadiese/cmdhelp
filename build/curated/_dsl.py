@@ -7,6 +7,13 @@ Every text field has three levels:
 """
 
 REG = {}
+FAMILIES = {}
+
+
+def family(name, members):
+    """A group of related commands (e.g. printing: lp lpstat lpadmin cancel ...).
+    Every member gets the others suggested as related commands. members: space-separated."""
+    FAMILIES[name] = members.split()
 
 
 def F(names, minimal, normal, verbose=None, arg=None):

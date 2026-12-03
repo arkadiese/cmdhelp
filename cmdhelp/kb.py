@@ -112,7 +112,7 @@ class KB(object):
         verbose = " ".join(desc) + ((" More: " + e["u"]) if e.get("u") else "")
         return {"summary": {"min": _short(d0), "normal": d0, "verbose": verbose},
                 "flags": list(flags.values()), "combos": combos, "pitfalls": [], "oldstyle": False,
-                "subcommands": e.get("s", {}), "see": [], "source": "tldr", "url": e.get("u"),
+                "subcommands": e.get("s", {}), "see": e.get("se", []), "source": "tldr", "url": e.get("u"),
                 "keys": [{"keys": k, "min": _short(d), "normal": d + "."} for d, k in e.get("k", [])],
                 "category": e.get("category")}
 

@@ -96,6 +96,12 @@ class MergeTest(unittest.TestCase):
         m = merge_man_flags(base, self.MAN)
         self.assertEqual(m["flags"][0]["normal"], "Hand-written explanation.")
 
+    def test_related_families(self):
+        k = kb()
+        self.assertIn("lpadmin", k.get("lpstat", man="none")["see"])
+        self.assertIn("lpstat", k.get("lpadmin", man="none")["see"])
+        self.assertIn("gzip", k.get("tar", man="none")["see"])      # same-category fill
+
     def test_setv_in_kb(self):
         k = kb()
         for name in ("setv", "unsetv", "vars"):

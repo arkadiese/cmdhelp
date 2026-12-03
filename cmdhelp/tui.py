@@ -218,6 +218,12 @@ class HelperCompleter(Completer):
             yield c
         for c in sub_items:           # bare space: use cases first, then the subcommand list
             yield c
+        # ---- related commands: on a bare command, offer sibling tools; picking one jumps to it ----
+        if cur == "" and not positional and not flags_typed and not sub_entry_name:
+            for rn in (e.get("see") or [])[:8]:
+                yield Completion(rn + " ", start_position=-len(seg_text), display=rn,
+                                 display_meta=self._meta("[related] " + self.kb.summary(rn, "normal")),
+                                 style="class:rel")
         # ---- paths ----
         if cur and ("/" in cur or cur.startswith(".") or cur.startswith("~")):
             for c in self.paths.get_completions(Document(cur, len(cur)), complete_event):
@@ -396,6 +402,7 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
         "completion-menu.meta.completion": "bg:#1c1c1c #8a8a8a",
         "completion-menu.meta.completion.current": "bg:#005f87 #ffffff",
         "combo": "#87d7ff", "sub": "#d7af5f", "used": "#6c6c6c", "ctx": "#afd787", "toonew": "#d75f5f", "hist": "#d7afff",
+        "rel": "#87afff",
     })
 
     io_kwargs = {}
