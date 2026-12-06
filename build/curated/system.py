@@ -21,7 +21,12 @@ cmd("ls", "list files", "List directory contents.",
     combos=[C("ls -lah", "detailed", "Everything, human sizes.", "", "list"),
             C("ls -ltr", "newest last", "Sorted by time, newest at bottom.", "", "time"),
             C("ls -lSh | head", "biggest", "Biggest files first.", "", "size"),
-            C("ls -ld */", "only dirs", "List only directories.", "", "dirs")],
+            C("ls -ld */", "only dirs", "List only directories.", "", "dirs"),
+            C("ls -lh /etc/hosts /var/log/syslog /tmp", "many locations", "List several files and directories in one call.", "Directories are listed with their contents, files on their own. Add -d to show directories themselves.", "multi path"),
+            C("ls -lh *.log *.gz", "many patterns", "List files matching several globs.", "The shell expands the globs; with no match, bash passes the pattern through literally and ls complains.", "multi pattern"),
+            C("ls -lh {/var/log,/tmp}/*.log", "brace paths", "Same glob in several directories using brace expansion.", "", "multi path pattern"),
+            C("ls -d /home/*/.ssh", "glob in the middle", "One glob level per user dir, across all of them.", "", "multi path"),
+            C("ls -1 /dir1 /dir2 | sort -u", "merge listings", "Names from several directories, de-duplicated.", "", "multi path")],
     see=["tree", "stat", "find", "du"])
 
 cmd("ps", "processes", "Snapshot of running processes.",

@@ -282,6 +282,12 @@ cmd("rsync", "sync files", "Efficient copy/sync locally or over SSH, transferrin
             C("rsync -avh --delete src/ dest/", "mirror", "Make dest an exact copy of src.", "", "mirror"),
             C("rsync -avz -e 'ssh -p 2222' user@host:/var/www/ ./www/", "pull custom port", "Pull from a host on SSH port 2222.", "", "remote"),
             C("rsync -aAXHv --numeric-ids --exclude={/proc,/sys,/dev,/run,/tmp,/mnt} / /backup/root/", "full system copy", "System backup keeping ACLs/xattrs.", "", "backup"),
+            C("rsync -avh /etc /opt/app /var/www user@host:/backup/", "many sources", "Send several directories to one destination.", "No trailing slash keeps each directory name at the destination (/backup/etc, /backup/app).", "multi path"),
+            C("rsync -avh --include='*.conf' --include='*.ini' --exclude='*' /etc/ /backup/etc-cfg/", "many patterns", "Copy only files matching several patterns.", "Order matters: first match wins, so the catch-all --exclude='*' goes last. Add --include='*/' to also descend into subdirectories.", "multi pattern filter"),
+            C("rsync -avh user@host:/var/log/{syslog,auth.log} ./logs/", "remote files", "Fetch several named files from a remote host.", "The braces are expanded by YOUR shell into two remote paths.", "multi path remote"),
+            C("rsync -avh --exclude={'*.log','*.tmp','cache/'} src/ dest/", "exclude several", "Skip several patterns.", "", "multi pattern exclude"),
+            C("rsync -avh --files-from=list.txt / user@host:/backup/", "paths from file", "Copy exactly the paths listed in a file (relative to the source dir).", "", "multi path"),
+            C("for h in web1 web2 web3; do rsync -avh --delete dist/ $h:/var/www/; done", "many hosts", "Push the same tree to several servers.", "", "multi host"),
             C("rsync -a --link-dest=/backup/prev /data/ /backup/$(date +%F)/", "snapshot", "Hardlinked incremental snapshot.", "", "backup")],
     pitfalls=["Trailing slash on source changes the result (src/ vs src).",
               "Examples online often use options newer than your rsync (e.g. --fsync needs 3.2.4; EL8 ships 3.1.3). "

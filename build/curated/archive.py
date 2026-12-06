@@ -73,6 +73,13 @@ cmd("tar", "archive files", "Bundle files into one archive (.tar), optionally co
         C("tar -xOf archive.tar.gz path/to/file", "cat one file", "Print one member to stdout without extracting.", "", "read"),
         C("find . -name '*.conf' -print0 | tar -czf confs.tgz --null -T -", "archive find results", "Archive exactly the files find returns, space-safe.", "", "find"),
         C("tar -czpf /backup/etc-$(date +%F).tar.gz --one-file-system /etc", "dated backup", "Dated backup of /etc keeping permissions.", "", "backup"),
+        C("tar -czf backup.tgz /etc /opt/app /var/www/html", "many locations", "Archive several directories into one file.", "Absolute paths lose the leading / on creation; GNU tar prints 'Removing leading /'.", "multi path"),
+        C("tar -czf logs.tgz /var/log/*.log /var/log/nginx/*.log", "many patterns", "Archive files matching several globs.", "", "multi pattern"),
+        C("tar -xf archive.tar.gz --wildcards '*.conf' '*.ini'", "extract several", "Extract only members matching any of several patterns.", "Quote the patterns so tar, not the shell, matches them. Needs --wildcards on extract.", "multi pattern extract"),
+        C("tar -xf archive.tar.gz etc/hosts etc/fstab", "extract named", "Extract specific members by exact name.", "Names must match the listing (see tar -tf), including any leading directory.", "multi pattern extract"),
+        C("tar -czf cfg.tgz -T filelist.txt", "paths from file", "Archive the paths listed (one per line) in a file.", "", "multi path"),
+        C("tar -czf out.tgz --exclude='*.log' --exclude='*.tmp' --exclude=node_modules /srv/app", "exclude several", "Skip several patterns while archiving.", "", "multi pattern exclude"),
+        C("for f in *.tgz; do tar -xzf \"$f\" -C /target; done", "extract many archives", "tar reads one archive per run (without -M), so loop.", "", "multi path"),
         C("tar -dvf archive.tar", "diff vs disk", "Compare archive members against the filesystem.", "", "verify"),
     ],
     pitfalls=[

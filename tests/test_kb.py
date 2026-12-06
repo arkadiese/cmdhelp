@@ -105,6 +105,10 @@ class MergeTest(unittest.TestCase):
         grep = " ".join(c["cmd"] for c in kb().get("grep")["combos"])
         self.assertIn("-e 'timeout' -e 'refused'", grep)
         self.assertIn("/etc /opt/app", grep)
+        for name, needle in (("ls", "{/var/log,/tmp}/*.log"), ("tar", "/etc /opt/app /var/www/html"),
+                             ("tar", "--wildcards '*.conf' '*.ini'"), ("rsync", "/etc /opt/app /var/www user@host"),
+                             ("rsync", "--include='*.conf' --include='*.ini' --exclude='*'")):
+            self.assertIn(needle, " ".join(c["cmd"] for c in kb().get(name)["combos"]), name)
 
     def test_related_families(self):
         k = kb()
