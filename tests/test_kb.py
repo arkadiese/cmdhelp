@@ -96,6 +96,16 @@ class MergeTest(unittest.TestCase):
         m = merge_man_flags(base, self.MAN)
         self.assertEqual(m["flags"][0]["normal"], "Hand-written explanation.")
 
+    def test_multi_path_and_multi_pattern_combos(self):
+        """find/grep must offer ready-made 'several locations' and 'several patterns' lines."""
+        find = " ".join(c["cmd"] for c in kb().get("find")["combos"])
+        self.assertIn("find /etc /opt /var/www -name", find)              # many start dirs
+        self.assertIn("\\( -name '*.jpg' -o -name '*.png'", find)           # grouped ORs
+        self.assertIn("find ./{1,2,3}/aviv", find)                        # shell brace expansion
+        grep = " ".join(c["cmd"] for c in kb().get("grep")["combos"])
+        self.assertIn("-e 'timeout' -e 'refused'", grep)
+        self.assertIn("/etc /opt/app", grep)
+
     def test_related_families(self):
         k = kb()
         self.assertIn("lpadmin", k.get("lpstat", man="none")["see"])
