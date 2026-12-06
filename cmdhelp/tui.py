@@ -230,6 +230,15 @@ class HelperCompleter(Completer):
                 yield c
 
 
+def _finish_once(app, result):
+    """Exit once. Held or double-pressed Enter/Esc/Ctrl+D queue extra key events that fire after the first
+    exit() already set the result, and prompt_toolkit raises on a second exit() ("Return value already set")."""
+    fut = getattr(app, "future", None)
+    if fut is not None and fut.done():
+        return
+    app.exit(result=result)
+
+
 def summary_line(kb, line):
     """'tmux: 25 use cases · 13 options (type -) · 95 subcommands · 21 keys · F3 cheat sheet' for the
     command being typed, so it's obvious there is more than the first screen of suggestions."""
@@ -346,6 +355,9 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
     def _(event):
         state.scroll = max(0, state.scroll - 10)
 
+    def finish(event, result):
+        _finish_once(event.app, result)
+
     @kbind.add("enter")
     def _(event):
         cs = buf.complete_state
@@ -354,12 +366,12 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
             is_combo = any(x in (c.style or "") for x in ("combo", "ctx", "hist"))   # whole lines -> prompt
             buf.apply_completion(c)
             if is_combo:   # a whole ready-made line: hand it to the shell prompt
-                event.app.exit(result=buf.text.strip())
+                finish(event, buf.text.strip())
                 return
             if not c.text.endswith(" ") and not c.text.endswith("/"):
                 buf.insert_text(" ")
             return
-        event.app.exit(result=buf.text.strip())
+        finish(event, buf.text.strip())
 
     @kbind.add("c-c")
     @kbind.add("escape", eager=True)
@@ -367,11 +379,11 @@ def run_tui(kb, mode="normal", initial="", result_file=None, ctx=None):
         if buf.complete_state:
             buf.cancel_completion()
         else:
-            event.app.exit(result=None)
+            finish(event, None)
 
     @kbind.add("c-d")
     def _(event):
-        event.app.exit(result=None)
+        finish(event, None)
 
     class ScrollControl(FormattedTextControl):
         """Wheel over the explanation pane scrolls it, instead of the terminal scrollback."""

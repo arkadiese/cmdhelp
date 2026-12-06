@@ -92,5 +92,22 @@ class CompleterTest(unittest.TestCase):
         self.comps("nope-nope ./")   # must not raise
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+
+@unittest.skipUnless(HAVE_PT, "prompt_toolkit not importable")
+class FinishOnceTest(unittest.TestCase):
+    def test_second_exit_is_ignored(self):
+        """Two queued Enter presses must not raise 'Return value already set' (seen on Python 3.6 over ssh)."""
+        from prompt_toolkit.application import Application
+        from cmdhelp.tui import _finish_once
+        from cmdhelp import _vendor  # noqa: F401  (vendored path)
+        import asyncio
+        app = Application()
+        loop = asyncio.new_event_loop()
+        app.future = loop.create_future()
+        _finish_once(app, "first")
+        _finish_once(app, "second")                       # would raise before the guard
+        self.assertEqual(app.future.result(), "first")
+        loop.close()
+
