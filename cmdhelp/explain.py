@@ -188,7 +188,7 @@ def _txt(f, mode):
     return f.get(mode) or f.get("normal") or ""
 
 
-def explain_segment(kb, tokens, mode, man="sync"):
+def explain_segment(kb, tokens, mode, man="sync", line=None):
     """Return list of (token, kind, text) tuples."""
     rows = []
     i = 0
@@ -342,7 +342,7 @@ def explain_segment(kb, tokens, mode, man="sync"):
         if first_positional and t in entry.get("subcommands", {}):
             rows.append((t, "sub", entry["subcommands"][t]))
         else:
-            rows.append((t, "arg", _guess_arg(t, cmd)))
+            rows.append((t, "arg", _guess_arg(t, cmd, line)))
         first_positional = False
         i += 1
     return rows, name_used
@@ -355,7 +355,37 @@ BPF = {"host": "BPF: match this host (src or dst)", "net": "BPF: match a network
        "ether": "BPF: MAC-level match", "greater": "BPF: packet length >=", "less": "BPF: packet length <="}
 
 
-def _guess_arg(t, cmd=None):
+_BRACE = re.compile(r"(?<![$\\])\{([^{}\s]*(?:,|\.\.)[^{}\s]*)\}")
+_QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def _brace_note(t, line=None):
+    """'{a,b,c}' / '{1..3}' in an unquoted word: bash expands it into several words BEFORE the command runs."""
+    m = _BRACE.search(t)
+    if not m:
+        return None
+    if line is not None and m.group(0) not in _QUOTED.sub("", line):
+        return None                                   # it was inside quotes: the shell leaves it alone
+    body = m.group(1)
+    pre, post = t[:m.start()], t[m.end():]
+    rng = re.match(r"^(-?\d+)\.\.(-?\d+)$", body)
+    if rng:
+        a, b = int(rng.group(1)), int(rng.group(2))
+        step = 1 if b >= a else -1
+        items = [str(x) for x in range(a, b + step, step)][:200]
+        n = abs(b - a) + 1
+    else:
+        items = body.split(",")
+        n = len(items)
+    words = [pre + x + post for x in items[:6]]
+    return "brace expansion: the shell turns this into %d words (%s%s)" % (n, " ".join(words), " ..." if n > 6 else "")
+
+
+def _guess_arg(t, cmd=None, line=None):
+    note = _brace_note(t, line)
+    if note:
+        kind = "path" if ("/" in t or t.startswith(("./", "~"))) else "argument"
+        return "%s, %s" % (kind, note)
     if cmd in ("tcpdump", "tshark", "ngrep") and t.lower() in BPF:
         return BPF[t.lower()]
     if re.match(r"^\d+\.\d+\.\d+\.\d+(/\d+)?$", t):
@@ -400,7 +430,7 @@ def explain(kb, line, mode="normal", man="sync"):
             continue
         if not seg:
             continue
-        rows, name = explain_segment(kb, seg, mode, man)
+        rows, name = explain_segment(kb, seg, mode, man, line)
         if sv:
             rows = [(t, k, (x + "  [" + n + "]" if x else n) if n else x)
                     for t, k, x in rows for n in [_setv_note(t, sv)]]

@@ -110,6 +110,15 @@ class MergeTest(unittest.TestCase):
                              ("rsync", "--include='*.conf' --include='*.ini' --exclude='*'")):
             self.assertIn(needle, " ".join(c["cmd"] for c in kb().get(name)["combos"]), name)
 
+    def test_brace_expansion_is_explained(self):
+        from cmdhelp.explain import render_text
+        out = render_text(kb(), 'find /aviv/apps/{acc,mlai,billing} -type f', "normal", False)
+        self.assertIn("/aviv/apps/acc /aviv/apps/mlai /aviv/apps/billing", out)
+        self.assertIn("file file.bak", render_text(kb(), "cp file{,.bak}", "normal", False))
+        self.assertIn("f1.txt f2.txt f3.txt", render_text(kb(), "touch f{1..3}.txt", "normal", False))
+        quoted = render_text(kb(), "echo '{a,b}' \"{c,d}\" ${HOME}", "normal", False)
+        self.assertNotIn("brace expansion", quoted)          # quoted or ${...}: the shell does not expand it
+
     def test_related_families(self):
         k = kb()
         self.assertIn("lpadmin", k.get("lpstat", man="none")["see"])
