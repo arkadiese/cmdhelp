@@ -174,6 +174,19 @@ class ProfileGatingTest(unittest.TestCase):
                          % (self.hook, self.hook))
         self.assertEqual(out, "LOADED")
 
+    def test_setv_leaves_default_ps1_alone_at_load(self):
+        """Login shells load setv from /etc/profile BEFORE /etc/bashrc sets the real prompt, and RHEL's
+        /etc/bashrc only replaces PS1 while it is still bash's default. Touching it at load left users
+        with a bare '-bash-4.2#' prompt."""
+        setv = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cmdhelp", "data", "setv.bash")
+        out = self.probe('PS1="\\s-\\v\\$ "; D="$PS1"; . "%s"; [ "$PS1" = "$D" ] && echo SAME >&3 || echo "CHANGED:$PS1" >&3' % setv)
+        self.assertEqual(out, "SAME")
+
+    def test_setv_adds_prefix_by_first_prompt(self):
+        setv = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cmdhelp", "data", "setv.bash")
+        out = self.probe('. "%s"; PS1="[\\u] "; _setv_prompt; case "$PS1" in *_SETV_SEG*) echo WRAPPED >&3;; *) echo "NO:$PS1" >&3;; esac' % setv)
+        self.assertEqual(out, "WRAPPED")        # a PS1 set AFTER loading (e.g. by /etc/bashrc) still gets the prefix
+
     def test_default_off(self):
         self.assertFalse(self.loaded())
 

@@ -125,9 +125,9 @@ _setv_prompt() {
   return $_sv_st
 }
 
-# Expand $_SETV_SEG at the front of PS1 every time the prompt is drawn (guard against double-wrap).
-if [[ -n ${PS1-} && $PS1 != *'${_SETV_SEG}'* ]]; then
-  PS1='${_SETV_SEG}'"$PS1"
-fi
+# PS1 is NOT touched here. On a login shell this file loads from /etc/profile, before /etc/bashrc has
+# set the real prompt, and RHEL's /etc/bashrc only replaces PS1 while it is still bash's default
+# ("\s-\v\$ "). Wrapping it now would leave the user with a bare "-bash-4.2#" forever. _setv_prompt
+# adds the prefix on the first prompt, after every startup file has run.
 [[ $PROMPT_COMMAND == *_setv_prompt* ]] || \
   PROMPT_COMMAND="_setv_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
