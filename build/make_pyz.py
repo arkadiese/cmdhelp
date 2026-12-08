@@ -18,7 +18,10 @@ with open(os.path.join(tmp, "__main__.py"), "w") as fh:
     fh.write("import sys\nfrom cmdhelp.__main__ import run\nsys.exit(run())\n")
 os.makedirs(os.path.join(ROOT, "dist"), exist_ok=True)
 out = os.path.join(ROOT, "dist", "cmdhelp.pyz")
-zipapp.create_archive(tmp, out, interpreter="/usr/bin/env python3", compressed=True)
+try:
+    zipapp.create_archive(tmp, out, interpreter="/usr/bin/env python3", compressed=True)
+except TypeError:        # Python < 3.7 has no compressed=; the file is just bigger
+    zipapp.create_archive(tmp, out, interpreter="/usr/bin/env python3")
 os.chmod(out, 0o755)
 shutil.rmtree(tmp)
 print("wrote", out, os.path.getsize(out) // 1024, "KiB")
