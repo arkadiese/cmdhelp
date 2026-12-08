@@ -9,7 +9,7 @@ REV=1
 STAGE=$(mktemp -d); chmod 0755 "$STAGE"
 trap 'rm -rf "$STAGE"' EXIT
 
-python3 "$ROOT/build/make_pyz.py"
+python3 "$ROOT/build/make_pyz.py" "$VER"
 
 mkdir -p "$STAGE/usr/share/cmdhelp" "$STAGE/usr/bin" "$STAGE/etc/profile.d" "$STAGE/etc/cmdhelp" "$STAGE/DEBIAN"
 PYTHONPATH="$ROOT" python3 -m cmdhelp --init-static bash > "$STAGE/usr/share/cmdhelp/cmdhelp.bash"

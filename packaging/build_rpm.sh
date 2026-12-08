@@ -4,7 +4,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VER=${1:-$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/cmdhelp/__init__.py")}
 TOP=$(mktemp -d)
-python3 "$ROOT/build/make_pyz.py"
+python3 "$ROOT/build/make_pyz.py" "$VER"
 mkdir -p "$TOP/SOURCES"
 PYTHONPATH="$ROOT" python3 -m cmdhelp --init-static bash > "$TOP/SOURCES/cmdhelp.bash"
 PYTHONPATH="$ROOT" python3 -m cmdhelp --init-static zsh > "$TOP/SOURCES/cmdhelp.zsh"

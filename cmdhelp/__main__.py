@@ -265,7 +265,7 @@ def main(argv=None):
     p.add_argument("--result-file", default=None, help=argparse.SUPPRESS)
     p.add_argument("--no-color", action="store_true")
     from . import __version__
-    p.add_argument("-V", "--version", action="version", version="cmdhelp " + __version__)
+    p.add_argument("-V", "-v", "--version", action="version", version="cmdhelp " + __version__)
     p.add_argument("line", nargs=argparse.REMAINDER, help="command line to pre-fill / explain")
     a = p.parse_args(argv)
     if "--no-color" in a.line:

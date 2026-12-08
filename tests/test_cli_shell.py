@@ -216,6 +216,21 @@ class ProfileGatingTest(unittest.TestCase):
         self.assertFalse(self.loaded({"CMDHELP_ENABLE": "1", "CMDHELP_DISABLE": "1"}))
 
 
+class VersionStampTest(unittest.TestCase):
+    """The .pyz inside a package must report the package (tag) version, not the hard-coded source one."""
+
+    def test_pyz_reports_stamped_version_and_short_flag(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run([sys.executable, os.path.join(root, "build", "make_pyz.py"), "7.8.9"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        pyz = os.path.join(root, "dist", "cmdhelp.pyz")
+        for flag in ("-V", "-v", "--version"):
+            r = subprocess.run([sys.executable, pyz, flag], stdout=subprocess.PIPE, universal_newlines=True)
+            self.assertEqual(r.stdout.strip(), "cmdhelp 7.8.9", flag)
+        subprocess.run([sys.executable, os.path.join(root, "build", "make_pyz.py")], stdout=subprocess.PIPE)  # restore
+
+
 if __name__ == "__main__":
     unittest.main()
 
