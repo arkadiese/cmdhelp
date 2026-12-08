@@ -71,6 +71,29 @@ chmod 0755 %{buildroot}%{_bindir}/cmdhelp
 %dir %{_sysconfdir}/cmdhelp
 
 %changelog
+* Tue Dec 08 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.6.8-1
+- setv no longer wraps PS1 when it loads. On a login shell that happens before /etc/bashrc sets the
+  prompt, and RHEL's /etc/bashrc then leaves PS1 alone, so the prompt stayed a bare "-bash-4.2#".
+  The prefix is now added on the first prompt instead (tracked variables still show as before)
+
+* Sun Dec 06 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.6.7-1
+- Explanations show shell brace expansion: {acc,mlai} and {1..3} are listed as the words bash makes
+
+* Sun Dec 06 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.6.6-1
+- New combos for several locations and several patterns: find, grep, ls, tar, rsync
+- A second Enter (or a held key) no longer raises "Return value already set"
+
+* Sun Dec 06 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.6.5-1
+- Debian/Ubuntu: .deb package and a signed apt repository next to the dnf one
+- cmdhelp --enable also adds a marked block to ~/.bashrc where the system bashrc skips profile.d
+  (Debian/Ubuntu); --disable removes it. The profile.d hook loads each feature once per shell
+
+* Thu Dec 03 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.6.4-1
+- (0.6.1 to 0.6.4) Related commands: the explanation lists siblings (lpstat, lpadmin, cupsenable ...) and the first
+  completions offer them when the line is empty after the command
+- Mouse wheel scrolls the explanation pane; setv status moved into the prompt prefix; setv names
+  can no longer collide with its internals; "setv NAME=value" is rejected with a hint
+
 * Tue Dec 01 2026 Arkasha <arkadiese@users.noreply.github.com> - 0.6.0-1
 - setv: read-based shell variables with a prompt line (secrets masked, never in history);
   separate opt-in (cmdhelp --enable setv); bash 4.0+ incl. EL6; keeps $? for PS1/other hooks
